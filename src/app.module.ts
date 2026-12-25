@@ -33,6 +33,7 @@ import { IncidentsModule } from './incidents/incidents.module';
 import { SocialHrModule } from './social-hr/social-hr.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { TbmModule } from './tbm/tbm.module';
+import { TechDocsModule } from './tech-docs/tech-docs.module';
 import { RequestContextInterceptor } from './common/context/request-context.interceptor';
 
 @Module({
@@ -72,6 +73,7 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
     TbmModule,
     SocialHrModule,
     DashboardModule,
+    TechDocsModule,
   ],
   controllers: [HealthController],
   providers: [

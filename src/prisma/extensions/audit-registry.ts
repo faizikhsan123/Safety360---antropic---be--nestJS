@@ -80,6 +80,9 @@ export const AUDITED_MODELS: Readonly<Record<string, AuditedModel>> = {
   tbm_attendees: { subject: 'TbmAttendee' },
   manpower_plans: { subject: 'ManpowerPlan' },
   sap_entries: { subject: 'SapEntry' },
+  // M10a: Tech Docs (`$auditExcept` of TechDocFile: the storage location and hash stay out of the history)
+  tech_doc_folders: { subject: 'TechDocFolder' },
+  tech_doc_files: { subject: 'TechDocFile', except: ['disk', 'path', 'sha256'] },
 };
 
 /**
