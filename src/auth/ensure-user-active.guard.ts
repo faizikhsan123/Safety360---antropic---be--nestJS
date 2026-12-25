@@ -6,6 +6,7 @@ import type { Response } from 'express';
 import { IS_PUBLIC } from '../common/http/public.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import type { Auth } from './auth';
+import { LOGIN_LIMITS } from './facade/login-throttle';
 import type { AuthedRequest } from './session.guard';
 
 /**
@@ -36,6 +37,7 @@ export class EnsureUserIsActiveGuard implements CanActivate {
     } catch {
       /* the session may already be gone */
     }
+    http.getResponse<Response>().clearCookie(LOGIN_LIMITS.deviceCookie, { path: '/' });
     await this.prisma.auth_session.deleteMany({ where: { userId: user.id } });
     throw new UnauthorizedException();
   }

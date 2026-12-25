@@ -16,6 +16,16 @@ import { LoginDto } from './dto';
 import { LOGIN_LIMITS, accountKey, deviceToken, ipKey, isKnownDevice } from './login-throttle';
 import { RateLimiterService } from './rate-limiter.service';
 
+/** One throttle counter of a sign-in attempt: `used` is the count right after this attempt reserved its hit. */
+interface Counter {
+  key: string;
+  lock: string;
+  max: number;
+  window: number;
+  lockSeconds: number;
+  used: number;
+}
+
 export const WRONG_CREDENTIALS = 'Incorrect email or password.';
 export const DEACTIVATED = 'This account has been deactivated. Contact the Super Admin (Safety Officer).';
 
@@ -59,10 +69,10 @@ export class AuthFacadeController {
     const email = dto.email;
     const user = await this.prisma.auth_user.findFirst({
       where: { email: { equals: email, mode: 'insensitive' }, deletedAt: null }, // a deleted account does not exist
-      select: { id: true },
+      select: { id: true, passwordChangedAt: true },
     });
     const cookies = (req.cookies ?? {}) as Record<string, unknown>;
-    const knownDevice = user !== null && isKnownDevice(cookies[LOGIN_LIMITS.deviceCookie], user.id, this.env.authSecret);
+    const knownDevice = user !== null && isKnownDevice(cookies[LOGIN_LIMITS.deviceCookie], user, this.env.authSecret);
 
     const key = ipKey(email, req.ip);
     const lockKey = `${key}|lock`;
@@ -71,6 +81,43 @@ export class AuthFacadeController {
 
     for (const lock of knownDevice ? [lockKey] : [lockKey, acctLockKey]) {
       if (await this.limiter.tooManyAttempts(lock, 1)) await this.lockedOut(lock);
+    }
+
+    // Reserve-then-refund: every attempt takes its slot on the counters BEFORE the (slow) password check, so a parallel burst
+    // cannot all pass a check-then-act gap; at most `max` checks ever run per window. Counters: account (skipped for a known
+    // device), then email + IP.
+    const counters: Counter[] = [
+      ...(knownDevice
+        ? []
+        : [
+            {
+              key: acctKey,
+              lock: acctLockKey,
+              max: LOGIN_LIMITS.accountMaxAttempts,
+              window: LOGIN_LIMITS.accountWindowSeconds,
+              lockSeconds: LOGIN_LIMITS.accountLockSeconds,
+              used: 0,
+            },
+          ]),
+      {
+        key,
+        lock: lockKey,
+        max: LOGIN_LIMITS.maxAttempts,
+        window: LOGIN_LIMITS.decaySeconds,
+        lockSeconds: LOGIN_LIMITS.decaySeconds,
+        used: 0,
+      },
+    ];
+    const reserved: Counter[] = [];
+    for (const counter of counters) {
+      counter.used = await this.limiter.hit(counter.key, counter.window);
+      reserved.push(counter);
+      if (counter.used > counter.max) {
+        // the budget was spent by attempts still in flight: no password check for this one
+        await this.refundAll(reserved.filter((c) => c !== counter));
+        await this.limiter.hit(counter.lock, counter.lockSeconds);
+        await this.lockedOut(counter.lock);
+      }
     }
 
     let setCookies: string[];
@@ -82,21 +129,25 @@ export class AuthFacadeController {
       });
       setCookies = result.headers.getSetCookie();
     } catch (error) {
-      if (this.isDeactivated(error)) {
-        throw validationException({ email: [DEACTIVATED] });
+      if (!this.isCredentialError(error)) {
+        await this.refundAll(reserved); // deactivated account / internal error: not a failed guess
+        if (this.isDeactivated(error)) {
+          res.clearCookie(LOGIN_LIMITS.deviceCookie, this.deviceCookieOptions()); // a deactivated account's device cookie is dead weight
+          throw validationException({ email: [DEACTIVATED] });
+        }
+        throw error;
       }
-      if (!knownDevice) {
-        await this.countFailure(
-          acctKey,
-          acctLockKey,
-          LOGIN_LIMITS.accountMaxAttempts,
-          LOGIN_LIMITS.accountWindowSeconds,
-          LOGIN_LIMITS.accountLockSeconds,
-        );
+      // a real failed guess: the reserved hit stays; a counter that just reached its budget turns into a lock
+      const locked: string[] = [];
+      for (const counter of reserved) {
+        if (counter.used >= counter.max) {
+          await this.limiter.clear(counter.key);
+          await this.limiter.hit(counter.lock, counter.lockSeconds);
+          locked.push(counter.lock);
+        }
       }
-      await this.countFailure(key, lockKey, LOGIN_LIMITS.maxAttempts, LOGIN_LIMITS.decaySeconds, LOGIN_LIMITS.decaySeconds);
-      if (this.isCredentialError(error)) throw validationException({ email: [WRONG_CREDENTIALS] });
-      throw error;
+      if (locked.length > 0) await this.lockedOut(locked[0]);
+      throw validationException({ email: [WRONG_CREDENTIALS] });
     }
 
     await this.limiter.clear(key);
@@ -107,13 +158,14 @@ export class AuthFacadeController {
     await this.prisma.auth_user.update({ where: { id: authedId }, data: { lastLoginAt: new Date() } });
 
     for (const cookie of setCookies) res.append('Set-Cookie', cookie);
-    res.cookie(LOGIN_LIMITS.deviceCookie, deviceToken(authedId, this.env.authSecret), {
-      maxAge: LOGIN_LIMITS.deviceCookieDays * 24 * 60 * 60 * 1000,
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: this.env.cookieSecure,
-      path: '/',
-    });
+    res.cookie(
+      LOGIN_LIMITS.deviceCookie,
+      deviceToken({ id: authedId, passwordChangedAt: user?.passwordChangedAt ?? null }, this.env.authSecret),
+      {
+        ...this.deviceCookieOptions(),
+        maxAge: LOGIN_LIMITS.deviceCookieDays * 24 * 60 * 60 * 1000,
+      },
+    );
     this.setXsrfCookie(res); // Laravel regenerates the CSRF token with the session
     return { data: await this.me.build(authedId) };
   }
@@ -133,20 +185,18 @@ export class AuthFacadeController {
     this.setXsrfCookie(res);
   }
 
-  /** One failure on a counter; at `max` the counter becomes a lock of `lockSeconds` and the request answers 429. */
-  private async countFailure(counter: string, lockKey: string, max: number, windowSeconds: number, lockSeconds: number): Promise<void> {
-    await this.limiter.hit(counter, windowSeconds);
-    if ((await this.limiter.attempts(counter)) >= max) {
-      await this.limiter.clear(counter);
-      await this.limiter.hit(lockKey, lockSeconds);
-      await this.lockedOut(lockKey);
-    }
+  private async refundAll(counters: Counter[]): Promise<void> {
+    for (const counter of counters) await this.limiter.refund(counter.key);
   }
 
   private async lockedOut(lockKey: string): Promise<never> {
     const seconds = Math.max(1, await this.limiter.availableIn(lockKey));
     // The Retry-After header is added by AllExceptionsFilter from retry_after.
     throw new HttpException({ message: `Too many failed attempts. Try again in ${seconds} seconds.`, retry_after: seconds }, 429);
+  }
+
+  private deviceCookieOptions() {
+    return { httpOnly: true, sameSite: 'lax', secure: this.env.cookieSecure, path: '/' } as const;
   }
 
   private setXsrfCookie(res: Response): void {

@@ -53,6 +53,12 @@ export class RateLimiterService implements OnApplicationBootstrap, OnModuleDestr
     return rows[0]?.hits ?? 1;
   }
 
+  /** Gives one hit back (reserve-then-refund counting). Never goes below 0 and only touches a live window. */
+  async refund(key: string): Promise<void> {
+    await this.prisma.$executeRaw`
+      UPDATE nest_rate_limits SET "hits" = GREATEST("hits" - 1, 0) WHERE "key" = ${key} AND "expires_at" > now()`;
+  }
+
   async attempts(key: string): Promise<number> {
     const rows = await this.prisma.$queryRaw<{ hits: number }[]>`
       SELECT "hits" FROM nest_rate_limits WHERE "key" = ${key} AND "expires_at" > now()`;

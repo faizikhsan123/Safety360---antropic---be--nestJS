@@ -181,8 +181,12 @@ describe('Laravel-compatible auth facade', () => {
     expect(res.body.data.areas).toEqual([]); // no user_areas rows
   });
 
-  it('keeps Better Auth native HTTP routes unreachable', async () => {
-    const res = await request(app.getHttpServer()).post('/api/auth/sign-in/email').send({ email: OWNER_EMAIL, password: OWNER_PASSWORD });
-    expect([401, 404, 419]).toContain(res.status);
+  it('keeps Better Auth native HTTP routes unreachable (strictly 404, not 401 / 419)', async () => {
+    await request(app.getHttpServer()).get('/api/auth/ok').expect(404);
+    await request(app.getHttpServer()).get('/api/auth/get-session').expect(404);
+    const browser = new Browser(app);
+    await browser.csrfCookie(); // a valid CSRF cookie + header, so only the missing route can answer
+    await browser.post('/api/auth/sign-in/email', { email: OWNER_EMAIL, password: OWNER_PASSWORD }).expect(404);
+    expect(await ctx.prisma.auth_session.count()).toBe(0);
   });
 });
