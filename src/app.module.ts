@@ -29,6 +29,7 @@ import { SharedEquipmentModule } from './shared-equipment/shared-equipment.modul
 import { ToolsModule } from './tools/tools.module';
 import { TrainingModule } from './training/training.module';
 import { InspectionsModule } from './inspections/inspections.module';
+import { IncidentsModule } from './incidents/incidents.module';
 import { RequestContextInterceptor } from './common/context/request-context.interceptor';
 
 @Module({
@@ -64,6 +65,7 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
     ToolsModule,
     SharedEquipmentModule,
     InspectionsModule,
+    IncidentsModule,
   ],
   controllers: [HealthController],
   providers: [
