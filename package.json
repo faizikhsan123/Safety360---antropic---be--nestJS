@@ -41,7 +41,7 @@
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.7",
     "helmet": "^9.0.0",
-    "nodemailer": "^7.0.13",
+    "nodemailer": "^11.2.0",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
@@ -71,5 +71,9 @@
     "ts-node": "^10.9.2",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.77.0"
+  },
+  "overrides": {
+    "effect": "3.22.6",
+    "mysql2": "^3.27.0"
   }
 }
