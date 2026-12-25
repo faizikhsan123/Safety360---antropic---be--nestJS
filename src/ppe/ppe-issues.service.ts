@@ -2,7 +2,7 @@ import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { AreaAccessService, type AreaUser } from '../areas/area-access.service';
 import { ClockService } from '../common/clock/clock.service';
 import { toBigIntId } from '../common/http/numeric-id.pipe';
-import { boolInput, check, dateYmd, inList, parseYmd, type Spec } from '../common/validation/rules';
+import { boolInput, check, dateYmd, inList, parseYmd, present, type Spec } from '../common/validation/rules';
 import { validationException } from '../common/validation/validation-factory';
 import { iso, ymd } from '../master/master.casts';
 import { PPE_ISSUE_REASON } from '../master/master-options';
@@ -94,7 +94,7 @@ export class PpeIssuesService {
       area_id: ['required', 'integer'],
       worker_id: ['required', 'integer'],
       ppe_item_id: ['required', 'integer'],
-      size: ['present', 'nullable', 'string', 'max:30'],
+      size: [present(), 'nullable', 'string', 'max:30'],
       qty: ['required', 'integer', 'min:1', 'max:1000000'],
       reason: ['required', inList(PPE_ISSUE_REASON)],
       note: ['nullable', 'string', 'max:2000'],

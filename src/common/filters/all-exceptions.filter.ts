@@ -52,6 +52,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
         case 422:
         case 429:
           return { status, body: payload }; // already Laravel-shaped (validation errors, lockout with retry_after)
+        case 409:
+          // a conflict may carry a machine code the SPA branches on (PPE Out: `possible_duplicate`)
+          return {
+            status,
+            body: {
+              message: this.text(payload.message) ?? exception.message,
+              ...(typeof payload.code === 'string' ? { code: payload.code } : {}),
+            },
+          };
         default:
           return { status, body: { message: this.text(payload.message) ?? exception.message } };
       }

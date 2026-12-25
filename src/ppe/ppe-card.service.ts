@@ -87,7 +87,7 @@ export class PpeCardService {
   async distribution(user: AreaUser, rawQuery: Record<string, unknown>, path: string): Promise<Paginated<Json>> {
     const { filter, page, perPage, query } = await this.filters(rawQuery);
     const status = filter.status ?? 'Active';
-    const where: Prisma.workersWhereInput[] = [{ ...WITH_TRASHED }, await this.areas.visibleTo(user)];
+    const where: Prisma.workersWhereInput[] = [await this.areas.visibleTo(user)];
     if (status !== 'all') where.push(status === 'Active' ? { status, deleted_at: null } : { status });
     const area = filter.area_id == null ? undefined : toBigIntId(filter.area_id);
     if (area === null) where.push({ id: { in: [] } });
@@ -99,7 +99,7 @@ export class PpeCardService {
       const like = { contains: escapeLike(filter.search.trim()), mode: 'insensitive' as const };
       where.push({ OR: [{ name: like }, { uid: like }] });
     }
-    const condition: Prisma.workersWhereInput = { AND: where };
+    const condition: Prisma.workersWhereInput = { ...WITH_TRASHED, AND: where };
     // @area-scope-exempt: `condition` ANDs the area scope (areas.visibleTo)
     const total = await this.prisma.db.workers.count({ where: condition });
     const workers = await this.prisma.db.workers.findMany({

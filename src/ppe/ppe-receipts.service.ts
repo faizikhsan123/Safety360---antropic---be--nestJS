@@ -3,7 +3,7 @@ import { AreaAccessService, type AreaUser } from '../areas/area-access.service';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { ClockService } from '../common/clock/clock.service';
 import { toBigIntId } from '../common/http/numeric-id.pipe';
-import { check, dateYmd, parseYmd, validate, type Spec } from '../common/validation/rules';
+import { check, dateYmd, parseYmd, present, validate, type Spec } from '../common/validation/rules';
 import { validationException } from '../common/validation/validation-factory';
 import { iso, ymd } from '../master/master.casts';
 import { asInput, conflict } from '../master/master.rules';
@@ -57,7 +57,7 @@ export class PpeReceiptsService {
       date: ['required', dateYmd(), onOrAfter('2000-01-01'), onOrBefore(this.clock.today())],
       area_id: ['required', 'integer'],
       ppe_item_id: ['required', 'integer'],
-      size: ['present', 'nullable', 'string', 'max:30'],
+      size: [present(), 'nullable', 'string', 'max:30'],
       qty: ['required', 'integer', 'min:1', 'max:1000000'],
       received_by_worker_id: ['nullable', 'integer'],
       received_by: [requiredWithout('received_by_worker_id'), 'nullable', 'string', 'max:255'],
