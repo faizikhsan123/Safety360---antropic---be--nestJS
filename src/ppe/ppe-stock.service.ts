@@ -189,6 +189,15 @@ export class PpeStockService {
     };
   }
 
+  /** Dashboard (M9): display names ("Name (size)") of the first active, undeleted cards with this status, ordered by name then size. */
+  async exampleNames(db: Db, user: AreaUser, areaId: string | undefined, status: string, limit: number): Promise<string[]> {
+    const source = await this.stockSql(user, set(areaId) ? { area_id: areaId, status } : { status });
+    const rows = await db.$queryRaw<{ name: string; size: string | null }[]>(
+      Prisma.sql`SELECT name, size FROM (${source}) AS s WHERE is_active AND item_deleted_at IS NULL ORDER BY name, size LIMIT ${limit}`,
+    );
+    return rows.map((r) => ((r.size ?? '') === '' ? r.name : `${r.name} (${r.size})`));
+  }
+
   /** `PpeIssueService::balance`: the balance of one area / item / size card (0 when there is no card). */
   async balance(db: Db, user: AreaUser, areaId: bigint, itemId: bigint, size: string): Promise<number> {
     const rows = await this.rows(db, user, { area_id: String(areaId), ppe_item_id: String(itemId), size });

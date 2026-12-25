@@ -43,5 +43,6 @@ import {
     ToolTemplatesService,
     ToolInspectionService,
   ],
+  exports: [ToolStockService, ToolInspectionService],
 })
 export class ToolsModule {}

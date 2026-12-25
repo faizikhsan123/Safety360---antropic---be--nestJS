@@ -140,6 +140,16 @@ export class ToolStockService {
     };
   }
 
+  /** Dashboard (M9): names of the first Active, undeleted tools that are out of stock or below minimum, ordered by name. */
+  async exampleNames(db: Db, user: AreaUser, areaId: string | undefined, limit: number): Promise<string[]> {
+    const source = await this.stockSql(user, set(areaId) ? { area_id: areaId } : {});
+    const rows = await db.$queryRaw<{ name: string }[]>(
+      Prisma.sql`SELECT name FROM (${source}) AS s WHERE status IN ('Out of stock', 'Below minimum') AND tool_status = 'Active'
+        AND tool_deleted_at IS NULL ORDER BY name LIMIT ${limit}`,
+    );
+    return rows.map((r) => r.name);
+  }
+
   /** `ToolIssueService::balance`: the balance of one area / tool (0 when there is no card). */
   async balance(db: Db, user: AreaUser, areaId: bigint, toolId: bigint): Promise<number> {
     const rows = await this.rows(db, user, { area_id: String(areaId), tool_id: String(toolId) });

@@ -396,6 +396,41 @@ export class SafetyStatisticsService {
     };
   }
 
+  // ---------- dashboard helpers (M9) ----------
+
+  /**
+   * `SafetyStatisticsService::rangeIncidentTypes` (dashboard chart C5): the six chart types counted exactly per incident date over the
+   * inclusive range, zero counts included, area scoped. Deleted incidents never count.
+   */
+  async rangeIncidentTypes(
+    user: AreaUser,
+    areaId: number | null,
+    start: string,
+    end: string,
+  ): Promise<{ key: string; label: string; count: number }[]> {
+    const where = await this.areas.scopedWhere(user, {
+      deleted_at: null,
+      date: { gte: parse(start), lte: parse(end) },
+      ...(areaId !== null ? { area_id: BigInt(areaId) } : {}),
+    });
+    const rows = await this.prisma.db.incidents.groupBy({ by: ['incident_type_id'], where, _count: { _all: true } });
+    const types = await this.types();
+    const counts = this.chartTypeCounts(
+      rows.map((r) => ({ period: '', area_id: 0n, incident_type_id: r.incident_type_id, incidents: r._count._all, lost_days: 0 })),
+      types,
+    );
+    return Object.keys(CHART_TYPES).map((key) => ({ key, label: CHART_TYPES[key][0], count: counts[key] }));
+  }
+
+  /** `SafetyStatisticsService::areasWithoutHours` (dashboard): of the given areas (already scoped by the caller), those with no hours entry for the month. */
+  async areasWithoutHours(areaIds: bigint[], period: string): Promise<bigint[]> {
+    if (areaIds.length === 0) return [];
+    // @area-scope-exempt: the caller passes area ids it already scoped to the user
+    const entered = await this.prisma.db.safety_stats.findMany({ where: { area_id: { in: areaIds }, period }, select: { area_id: true } });
+    const done = new Set(entered.map((e) => String(e.area_id)));
+    return areaIds.filter((id) => !done.has(String(id)));
+  }
+
   // ---------- entering the monthly hours ----------
 
   /** `SafetyStatRequest` rules + `SafetyStatisticsService::save`: the hours of an area and month, capped by the manpower. */

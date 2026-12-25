@@ -26,6 +26,7 @@ import {
   INSPECTION_STATUSES,
   ONLY_DRAFTS,
   STILL_LINKED,
+  TEMPLATE_PUBLISHED,
 } from './inspections.constants';
 
 type Row = Record<string, unknown>;
@@ -343,6 +344,59 @@ export class WorkInspectionsService {
       covered,
       coverage_pct: workdays > 0 ? Math.round((1000 * covered) / workdays) / 10 : null,
     };
+  }
+
+  // ---------- dashboard helpers (M9) ----------
+
+  /**
+   * `WorkInspectionService::awaitingAcknowledgement` (dashboard): Submitted inspections with at least one NO answer that nobody
+   * acknowledged yet (the same rule as `acknowledge()`), all months, oldest first, area scoped.
+   */
+  async awaitingAcknowledgement(
+    user: AreaUser,
+    areaId: number | null,
+    examples = 3,
+  ): Promise<{ count: number; examples: { id: number; number: string | null; date: string }[] }> {
+    const and: Prisma.inspectionsWhereInput[] = [
+      await this.areas.visibleTo(user),
+      { deleted_at: null, status: 'Submitted', inspection_answers: { some: { answer: 'NO', deleted_at: null } } },
+    ];
+    if (areaId !== null) and.push({ area_id: BigInt(areaId) });
+    // @area-scope-exempt: `and` carries the area scope (visibleTo)
+    const count = await this.prisma.db.inspections.count({ where: { AND: and } });
+    if (count === 0) return { count, examples: [] };
+    // @area-scope-exempt: `and` carries the area scope (visibleTo)
+    const rows = await this.prisma.db.inspections.findMany({
+      where: { AND: and },
+      orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      take: examples,
+      select: { id: true, number: true, date: true },
+    });
+    return { count, examples: rows.map((r) => ({ id: Number(r.id), number: r.number, date: r.date.toISOString().slice(0, 10) })) };
+  }
+
+  /**
+   * `WorkInspectionService::areasWithoutInspectionOn` (dashboard): of the given areas (already scoped by the caller), those with a
+   * Published checklist template and no Submitted / Acknowledged inspection dated `date`.
+   */
+  async areasWithoutInspectionOn(areaIds: bigint[], date: string): Promise<bigint[]> {
+    if (areaIds.length === 0) return [];
+    // @area-scope-exempt: the caller passes area ids it already scoped to the user
+    const templates = await this.prisma.db.checklist_templates.findMany({
+      where: { area_id: { in: areaIds }, status: TEMPLATE_PUBLISHED },
+      select: { area_id: true },
+      distinct: ['area_id'],
+    });
+    const withTemplate = templates.map((t) => t.area_id);
+    if (withTemplate.length === 0) return [];
+    // @area-scope-exempt: only the areas that passed the caller's scope
+    const done = await this.prisma.db.inspections.findMany({
+      where: { area_id: { in: withTemplate }, date: new Date(`${date}T00:00:00Z`), status: { in: ['Submitted', 'Acknowledged'] } },
+      select: { area_id: true },
+      distinct: ['area_id'],
+    });
+    const doneIds = new Set(done.map((d) => String(d.area_id)));
+    return withTemplate.filter((id) => !doneIds.has(String(id)));
   }
 
   // ---------- writing ----------

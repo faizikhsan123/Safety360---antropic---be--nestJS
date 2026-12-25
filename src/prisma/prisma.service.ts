@@ -19,7 +19,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   constructor(@Inject(APP_ENV) env: AppEnv, clock: ClockService) {
     assertNotLaravelDevDb(env.databaseUrl);
-    super({ adapter: new PrismaPg({ connectionString: env.databaseUrl, max: 10 }) });
+    super({ adapter: new PrismaPg({ connectionString: env.databaseUrl, max: 10 }), log: [{ emit: 'event', level: 'query' }] });
     this.db = this.extend(clock);
   }
 

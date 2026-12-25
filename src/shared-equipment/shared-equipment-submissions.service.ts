@@ -55,6 +55,27 @@ export class SharedEquipmentSubmissionsService {
     return row;
   }
 
+  /**
+   * `SharedEquipmentSubmissionService::areasNotSubmitted` (dashboard): of the given areas (already scoped by the caller), those with
+   * checkable units (Active, in an Active category) and no submitted check for the month.
+   */
+  async areasNotSubmitted(areaIds: bigint[], period: string): Promise<bigint[]> {
+    if (areaIds.length === 0) return [];
+    // @area-scope-exempt: the caller passes area ids it already scoped to the user
+    const units = await this.prisma.$queryRaw<{ area_id: bigint }[]>`SELECT DISTINCT e.area_id FROM shared_equipment e
+      WHERE e.deleted_at IS NULL AND e.status = 'Active' AND e.area_id IN (${Prisma.join(areaIds)})
+      AND e.category_id IN (SELECT id FROM shared_equipment_categories WHERE status = 'Active' AND deleted_at IS NULL)`;
+    const withUnits = units.map((u) => u.area_id);
+    if (withUnits.length === 0) return [];
+    // @area-scope-exempt: only the areas that passed the caller's scope
+    const done = await this.prisma.db.shared_equipment_submissions.findMany({
+      where: { area_id: { in: withUnits }, period, status: SUBMITTED },
+      select: { area_id: true },
+    });
+    const doneIds = new Set(done.map((d) => String(d.area_id)));
+    return withUnits.filter((id) => !doneIds.has(String(id)));
+  }
+
   /** Live counts of the DRAFT submissions (Active units of the area and their checks of that month). */
   private async liveCounts(rows: Row[]): Promise<Map<string, Counts>> {
     const drafts = rows.filter((r) => r.status !== SUBMITTED);
