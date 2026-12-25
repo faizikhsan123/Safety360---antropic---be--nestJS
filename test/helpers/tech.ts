@@ -80,7 +80,7 @@ export async function seedTechWorld(prisma: PrismaService, areas: { gas: number;
         domicile_ring: 'Ring 1',
         address: 'Gresik',
         area_id: BigInt(areas[area]),
-        position_id: position.id as bigint,
+        position_id: position.id,
         join_date: day(join),
         status,
         ...(end ? { end_date: day(end) } : {}),

@@ -61,7 +61,7 @@ export class TechReportsService {
   /** `Rule::exists('areas', 'id')` (deleted areas count, like Laravel's rule without withoutTrashed). */
   private areaExists(): RuleFn {
     return async (value, ctx) => {
-      if (!/^[+-]?\d{1,18}$/.test(String(value))) return null; // `integer` reports it
+      if (!/^[+-]?\d+$/.test(String(value))) return null; // `integer` reports it
       const key = toBigIntId(String(value));
       const found = key === null ? 0 : await this.prisma.db.areas.count({ where: { id: key, deleted_at: undefined } });
       return found > 0 ? null : ctx.message('exists', `The selected ${ctx.path.replace(/_/g, ' ')} is invalid.`);

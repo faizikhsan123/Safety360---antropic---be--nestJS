@@ -1,10 +1,10 @@
 # SAFETY360 API (NestJS)
 
-NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M3**: M0 (scaffold, database
+NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M4**: M0 (scaffold, database
 copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes) plus users, roles / permissions, area
 scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser), plus (M2) the
 soft-delete / blame / audit-log layer, document numbering, idempotency keys, settings, meta lists, the 13 master-data families
-and the change-history endpoint, plus (M3) attachments on private file storage. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
+and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
 
 Stack: Node.js 24 + npm, NestJS 11 (Express), TypeScript strict, Prisma 7 (`@prisma/adapter-pg`), Better Auth with
 `@thallesp/nestjs-better-auth`, PostgreSQL, class-validator, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/swagger`,
@@ -66,28 +66,28 @@ ignores), so they are preserved by **never letting Prisma manage migrations** an
 
 ## Environment variables
 
-| Variable                                                                                           | Meaning                                                                                                |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV`                                                                                         | `production` (DEFAULT when unset: fail closed), `development`, `test`. Swagger is off in `production`. |
-| `PORT`                                                                                             | HTTP port (default 8004; Laravel dev uses 8003).                                                       |
-| `DATABASE_URL`                                                                                     | PostgreSQL URL of `safety360_nest` (never `safety360`).                                                |
-| `BETTER_AUTH_SECRET`                                                                               | >= 32 chars; signs sessions and the CSRF token and the known-device cookie.                            |
-| `BETTER_AUTH_URL`                                                                                  | Public base URL of this API (also the base of pagination links). `https://` in production.            |
-| `FRONTEND_ORIGIN`                                                                                  | The single CORS-allowed origin (default `http://localhost:5173`). `https://` in production.            |
-| `TRUST_PROXY_HOPS`                                                                                 | Number of reverse proxies in front of the API (0-5), e.g. `2` for Cloudflare + Caddy. REQUIRED in production. |
-| `TRUST_PROXY_CIDRS`                                                                                | Alternative to hops: comma list of proxy IPs / CIDRs (`10.0.0.0/8,loopback`). Not together with hops.   |
-| `TRUST_PROXY`                                                                                      | Deprecated: `true` = 1 hop. Ignored in production (set `TRUST_PROXY_HOPS`).                            |
-| `FRONTEND_URL`                                                                                     | React app URL used in the reset-password email link (default `http://localhost:5173`). `https://` in production. |
-| `THROTTLE_API_PER_MINUTE`                                                                          | Requests / minute / signed-in user on `/api/v1` (default 120, Laravel's `api` limiter).                |
-| `THROTTLE_ACCOUNT_UPDATES_PER_MINUTE`                                                              | `PUT /me` + `PUT /me/password` budget per user (default 6).                                            |
-| `THROTTLE_PASSWORD_RESET_PER_MINUTE`                                                               | `POST /forgot-password` + `/reset-password` budget per IP (default 6).                                 |
+| Variable                                                                                           | Meaning                                                                                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                                                                         | `production` (DEFAULT when unset: fail closed), `development`, `test`. Swagger is off in `production`.                                                                                                      |
+| `PORT`                                                                                             | HTTP port (default 8004; Laravel dev uses 8003).                                                                                                                                                            |
+| `DATABASE_URL`                                                                                     | PostgreSQL URL of `safety360_nest` (never `safety360`).                                                                                                                                                     |
+| `BETTER_AUTH_SECRET`                                                                               | >= 32 chars; signs sessions and the CSRF token and the known-device cookie.                                                                                                                                 |
+| `BETTER_AUTH_URL`                                                                                  | Public base URL of this API (also the base of pagination links). `https://` in production.                                                                                                                  |
+| `FRONTEND_ORIGIN`                                                                                  | The single CORS-allowed origin (default `http://localhost:5173`). `https://` in production.                                                                                                                 |
+| `TRUST_PROXY_HOPS`                                                                                 | Number of reverse proxies in front of the API (0-5), e.g. `2` for Cloudflare + Caddy. REQUIRED in production.                                                                                               |
+| `TRUST_PROXY_CIDRS`                                                                                | Alternative to hops: comma list of proxy IPs / CIDRs (`10.0.0.0/8,loopback`). Not together with hops.                                                                                                       |
+| `TRUST_PROXY`                                                                                      | Deprecated: `true` = 1 hop. Ignored in production (set `TRUST_PROXY_HOPS`).                                                                                                                                 |
+| `FRONTEND_URL`                                                                                     | React app URL used in the reset-password email link (default `http://localhost:5173`). `https://` in production.                                                                                            |
+| `THROTTLE_API_PER_MINUTE`                                                                          | Requests / minute / signed-in user on `/api/v1` (default 120, Laravel's `api` limiter).                                                                                                                     |
+| `THROTTLE_ACCOUNT_UPDATES_PER_MINUTE`                                                              | `PUT /me` + `PUT /me/password` budget per user (default 6).                                                                                                                                                 |
+| `THROTTLE_PASSWORD_RESET_PER_MINUTE`                                                               | `POST /forgot-password` + `/reset-password` budget per IP (default 6).                                                                                                                                      |
 | `STORAGE_ROOT`                                                                                     | Private upload root (default `<cwd>/storage/private`, git-ignored). Same relative layout as Laravel `storage/app/private`, so point it at that folder to keep existing files. Back it up with the database. |
-| `THROTTLE_CREATE_PER_MINUTE`                                                                       | `POST /attachments` (and later create routes) per user and route (default 30, Laravel `create` limiter). |
-| `THROTTLE_UPLOAD_PER_MINUTE`                                                                       | Tech Docs uploads per user (default 10, Laravel `uploads`); declared now, first used in M10.           |
-| `MAIL_MAILER`                                                                                      | `log` (default: render with Nodemailer, log recipient + subject only; refused in production) or `smtp`. |
-| `MAIL_LOG_BODY`                                                                                    | `true` also logs the mail text (the reset link!) with the log mailer. Development only; refused in production. |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION` (`none`/`tls`/`ssl`), `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport (host required for `smtp`).                                                             |
-| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`                                                              | Sender of every mail.                                                                                  |
+| `THROTTLE_CREATE_PER_MINUTE`                                                                       | `POST /attachments` (and later create routes) per user and route (default 30, Laravel `create` limiter).                                                                                                    |
+| `THROTTLE_UPLOAD_PER_MINUTE`                                                                       | Tech Docs uploads per user (default 10, Laravel `uploads`); declared now, first used in M10.                                                                                                                |
+| `MAIL_MAILER`                                                                                      | `log` (default: render with Nodemailer, log recipient + subject only; refused in production) or `smtp`.                                                                                                     |
+| `MAIL_LOG_BODY`                                                                                    | `true` also logs the mail text (the reset link!) with the log mailer. Development only; refused in production.                                                                                              |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION` (`none`/`tls`/`ssl`), `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport (host required for `smtp`).                                                                                                                                                                  |
+| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`                                                              | Sender of every mail.                                                                                                                                                                                       |
 
 ### Production start-up checks
 
@@ -193,6 +193,20 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
 - **Pagination links** are built from `BETTER_AUTH_URL`, not from the `Host` header.
 - **Security headers**: helmet (strict CSP for the API, relaxed only under `/docs/api`); CORS closed except `FRONTEND_ORIGIN`.
 
+### Technical activity (M4)
+
+- **Routes** (`src/tech-activities/`; permission `activity.*`; writes also CSRF): `GET /api/v1/tech-activities` (filters, sorts incl. `notif` / `-notif` with empty last,
+  search over number / issue / action / result / notif / tag), `GET /tech-activities/stats`, `POST`, `GET|PUT|DELETE /tech-activities/:id`, `POST /:id/restore`,
+  `DELETE /:id/force` (body `{reason}`), `GET|PUT /:id/inspection` (needs `inspection.view` as well), `GET /api/v1/analytics/technical` (rate limit `heavy-read`),
+  `GET /api/v1/pmi-coverage`, `GET /api/v1/equipment/:id/activity-summary`. Like Laravel, `POST /tech-activities` has no idempotency key and no `create` throttle.
+- **Numbers** `ACT-YYYY-NNNNN` come from `NumberService` inside the write transaction (year of the activity date); a failed write gives the number back.
+- **Cache** (`src/common/cache/`): the Laravel `Cache` facade on the Postgres `cache` table, JSON values, keys prefixed `nest:` so Laravel's own rows are never read
+  or overwritten. The analytics report is cached 300 s under `sha256([revision, user id, owner flag, sorted area ids, role permissions, options, today in Asia/Jakarta])`.
+  Every activity write (create, update, delete, restore, force, inspection link, tag / crew sync) bumps the revision (`Cache::forever` equivalent) after the
+  transaction commits; a rolled back write does not. Two users, two area sets, two roles or two days never share an entry.
+- **Env**: `THROTTLE_HEAVY_PER_MINUTE` (default 60) for `analytics/technical` (per user and route, in memory like the other limiters).
+- **Two man-hours labels** stay separate (K86): the technical `man_hours` / `work_hours` (532 for Aug 2026 Gas Analyzer) vs the monthly-statistics total (1,225, M8).
+
 ### Attachments and private storage (M3)
 
 - **Routes** (all behind the session; `POST/PUT/DELETE` also CSRF): `GET /api/v1/attachments?filter[attachable_type]&filter[attachable_id]`,
@@ -200,7 +214,7 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
   `PUT /api/v1/attachments/:id`, `DELETE /api/v1/attachments/:id` (soft), `GET /api/v1/attachments/:id/file` (stream). The session cookie
   authenticates the stream, so a plain `<img src>` works; there is no signed URL (Laravel K62).
 - **Registry** (`src/attachments/attachable.registry.ts`): alias -> morph class (`App\Models\Equipment`, kept so Laravel rows work), table, permission
-  module, storage folder, area scoping, optional `areaIdOf` / `canEdit`. Wired today: `equipment`, `workers`, `trainings`. A later milestone calls
+  module, storage folder, area scoping, optional `areaIdOf` / `canEdit`. Wired today: `equipment`, `workers`, `trainings`, `tech-activities` (M4). A later milestone calls
   `registry.register({...})` (or adds a line to `BUILT_IN`) for its parent: incidents, inspection-answers, ppe-*, training-records, tech-activities,
   tbm-sessions. Attachments of a type that is not registered yet are invisible (404 / not listable) until then.
 - **Access**: always through the parent. view = `<module>.view` + parent visible, write = `<module>.update` + parent visible and not deleted; other
@@ -230,15 +244,15 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
 
 ### Packages beyond the plan (written reasons)
 
-| Package                                                                                                                | Reason                                                                                           |
-| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `@nestjs/platform-express`, `reflect-metadata`, `rxjs`, `class-transformer`                                            | Nest core requirements / ValidationPipe `transform`.                                             |
-| `@prisma/adapter-pg`, `pg`                                                                                             | Prisma 7 requires a driver adapter; `pg` also serves the index-check script.                     |
-| `bcryptjs`                                                                                                             | Pure-JS bcrypt (no native build on Windows) that verifies Laravel `$2y$` hashes.                 |
-| `helmet`, `cookie-parser`                                                                                              | Security headers; reading the XSRF / device cookies.                                             |
+| Package                                                                                                                | Reason                                                                                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@nestjs/platform-express`, `reflect-metadata`, `rxjs`, `class-transformer`                                            | Nest core requirements / ValidationPipe `transform`.                                                                                                             |
+| `@prisma/adapter-pg`, `pg`                                                                                             | Prisma 7 requires a driver adapter; `pg` also serves the index-check script.                                                                                     |
+| `bcryptjs`                                                                                                             | Pure-JS bcrypt (no native build on Windows) that verifies Laravel `$2y$` hashes.                                                                                 |
+| `helmet`, `cookie-parser`                                                                                              | Security headers; reading the XSRF / device cookies.                                                                                                             |
 | `multer`, `@types/multer`                                                                                              | Disk-storage multipart intake of attachments (already the engine of `@nestjs/platform-express`; now a direct dependency because the upload interceptor uses it). |
-| `dotenv`                                                                                                               | Load `.env` / `.env.test` (Nest's ConfigModule was dropped: a small typed `loadEnv()` suffices). |
-| `ts-node`, `ts-jest`, `typescript-eslint`, `eslint-config-prettier`, `eslint-plugin-prettier`, `globals`, `@eslint/js` | Scripts, Jest TS transform, lint toolchain.                                                      |
+| `dotenv`                                                                                                               | Load `.env` / `.env.test` (Nest's ConfigModule was dropped: a small typed `loadEnv()` suffices).                                                                 |
+| `ts-node`, `ts-jest`, `typescript-eslint`, `eslint-config-prettier`, `eslint-plugin-prettier`, `globals`, `@eslint/js` | Scripts, Jest TS transform, lint toolchain.                                                                                                                      |
 
 Version choices: NestJS **11** (not the newest 12) and Prisma **7.10** (the `latest` dist-tag of the CLI is already 8.0.1; the
 plan says Prisma 7, and `@prisma/client` latest is 7.10.1). `@nestjs/swagger@11` and `@nestjs/terminus@11` match Nest 11.
@@ -254,11 +268,11 @@ plan says Prisma 7, and `@prisma/client` latest is 7.10.1). `@nestjs/swagger@11`
 - [ ] `Idempotency-Key` (UUID, 24 h, atomic lock, replay header) on retried POSTs.
 - [ ] `NumberService` with `document_counters` row lock (ACT, INS, INC, TBM).
 - [ ] Time: DB UTC, "today"/month boundaries in Asia/Jakarta through one clock service. Dates serialize as `...000000Z`.
-- [ ] Two man-hours labels (technical 532 vs total work 1,225) are never merged (K86); Aug 2026 reference case (111 tasks,
+- [x] Two man-hours labels (technical 532 vs total work 1,225) are never merged (K86): technical side done and tested in M4 (golden Aug 2026 numbers on a synthetic fixture); Aug 2026 reference case (111 tasks,
       PM 442 h, CM 90 h, YTD 6,810.5, TNA 63.9%, 9 TBM sessions).
 - [ ] Exports: xlsx cap 20,000 rows; PDF cap 1,000 rows, shared browser, concurrency 2, 30 s timeout.
 - [x] Uploads on private storage with the same relative paths; magic-byte check; 3 images + 2 files per record (M3, for the parents that exist: equipment, workers, trainings).
-- [ ] Throttles: login, password-reset 6/min, account-update, api (done, M1); `create` 30/min and the attachment `file` stream 300/min (done, M3); `uploads` 10/min is declared (first user: Tech Docs, M10); exports and heavy-read (later milestones).
+- [ ] Throttles: login, password-reset 6/min, account-update, api (done, M1); `create` 30/min and the attachment `file` stream 300/min (done, M3); `uploads` 10/min is declared (first user: Tech Docs, M10); `heavy-read` 60/min on `analytics/technical` (done, M4); exports (later milestones).
 - [ ] Record real Laravel responses as golden fixtures before porting each family.
 - [ ] Enums stay text columns + TS constants; no Prisma enums.
 - [ ] 405 for a wrong method on a known route (Nest answers 404 today).

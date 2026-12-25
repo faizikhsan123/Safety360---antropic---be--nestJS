@@ -28,6 +28,9 @@ import { seedInspection, seedTechWorld, seedTemplate, type TechWorld } from './h
 const URL = '/api/v1/tech-activities';
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 1)]);
 
+/** The parts of a response the tests read (the body is `any`). */
+type Created = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
 describe('Technical activity (M4)', () => {
   let ctx: TestContext;
   let app: INestApplication;
@@ -94,7 +97,7 @@ describe('Technical activity (M4)', () => {
     ...extra,
   });
   const create = async (extra: Record<string, unknown> = {}, who: Browser = owner) =>
-    (await who.post(URL, body(extra)).expect(201)).body.data;
+    (await who.post(URL, body(extra)).expect(201)).body.data as Created;
   const ids = async (query: string, who: Browser = owner): Promise<number[]> =>
     ((await who.get(URL + query).expect(200)).body.data as { id: number }[]).map((r) => r.id);
   const icBody = (extra: Record<string, unknown> = {}) =>
@@ -351,7 +354,7 @@ describe('Technical activity (M4)', () => {
     expect(await err({ equipment_ids: [w.tag['4610-AIT-0101']] })).toHaveProperty('equipment_ids');
     expect(await err({ worker_ids: [w.worker['VTS-0305']] })).toHaveProperty('worker_ids');
     expect(await err({ equipment_ids: [999999] })).toHaveProperty('equipment_ids');
-    expect(await err({ equipment_ids: [99999999999999999999] })).toBeDefined(); // beyond bigint: a 422, never a 500
+    expect(await err({ equipment_ids: ['99999999999999999999'] })).toBeDefined(); // beyond bigint: a 422, never a 500
     // resigned worker, worker who joined after the date
     expect((await err({ worker_ids: [w.worker['VTS-0120']] })).worker_ids[0]).toMatch(/not an active worker/);
     expect((await err({ date: '2026-07-01', worker_ids: [w.worker['VTS-0247']] })).worker_ids[0]).toMatch(/joined after/);
@@ -408,7 +411,8 @@ describe('Technical activity (M4)', () => {
 
   it('text, duration and manpower limits; wo_number is no longer accepted', async () => {
     await owner.post(URL, body({ manpower: 50 })).expect(201);
-    const err = async (extra: Record<string, unknown>) => (await owner.post(URL, body(extra)).expect(422)).body.errors;
+    const err = async (extra: Record<string, unknown>) =>
+      (await owner.post(URL, body(extra)).expect(422)).body.errors as Record<string, string[]>;
     expect(await err({ manpower: 51 })).toHaveProperty('manpower');
     expect(await err({ issue: 'x'.repeat(501) })).toHaveProperty('issue');
     expect(await err({ action: 'x'.repeat(2001) })).toHaveProperty('action');
