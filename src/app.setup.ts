@@ -1,0 +1,58 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import cookieParser from 'cookie-parser';
+import type { NextFunction, Request, Response } from 'express';
+import helmet from 'helmet';
+import { APP_ENV } from './config/tokens';
+import type { AppEnv } from './config/env';
+import { validationExceptionFactory } from './common/validation/validation-factory';
+
+/** Routes that live at the root, like Laravel (everything else is under /api/v1). */
+export const ROOT_ROUTES = ['sanctum/csrf-cookie', 'login', 'logout', 'forgot-password', 'reset-password', 'health'];
+
+/** Shared by main.ts and the e2e tests so both run the exact same pipeline. */
+export function configureApp(app: INestApplication): void {
+  const env = app.get<AppEnv>(APP_ENV);
+  const express = app.getHttpAdapter().getInstance() as import('express').Express;
+  if (env.trustProxy) express.set('trust proxy', 1);
+  express.disable('x-powered-by');
+
+  // Strict headers for the API; Swagger UI needs inline scripts/styles, so /docs/api gets a looser policy.
+  const apiHelmet = helmet({
+    contentSecurityPolicy: { directives: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] } },
+    crossOriginResourcePolicy: { policy: 'same-site' },
+    hsts: env.nodeEnv === 'production',
+  });
+  const docsHelmet = helmet({ contentSecurityPolicy: false, hsts: false });
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    req.path.startsWith('/docs/api') ? docsHelmet(req, res, next) : apiHelmet(req, res, next),
+  );
+
+  app.enableCors({
+    origin: [env.frontendOrigin], // closed except the SPA origin
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Accept', 'X-Requested-With', 'X-XSRF-TOKEN', 'Idempotency-Key'],
+    exposedHeaders: ['Retry-After'],
+    maxAge: 600,
+  });
+  app.use(cookieParser());
+  app.setGlobalPrefix('api/v1', { exclude: ROOT_ROUTES });
+  app.useGlobalPipes(
+    new ValidationPipe({
+      transform: true,
+      whitelist: true, // unknown input keys are dropped, like Laravel's validated()
+      exceptionFactory: validationExceptionFactory,
+    }),
+  );
+
+  if (env.nodeEnv !== 'production') {
+    const config = new DocumentBuilder()
+      .setTitle('SAFETY360 API')
+      .setDescription('NestJS migration of the Laravel API')
+      .setVersion('0.0.1')
+      .addCookieAuth('s360.session_token')
+      .build();
+    SwaggerModule.setup('docs/api', app, SwaggerModule.createDocument(app, config), { jsonDocumentUrl: 'docs/api.json' });
+  }
+}
