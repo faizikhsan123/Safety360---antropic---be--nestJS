@@ -20,6 +20,10 @@ export interface Attachable {
   module: string;
   /** Storage folder below `{area}/{yyyy}/{mm}/`. */
   folder: string;
+  /** Only photos (JPEG / PNG / WebP) are accepted (Laravel AttachmentStoreRequest, e.g. inspection answers). */
+  imagesOnly?: boolean;
+  /** The 422 message on `file` when `imagesOnly` refuses a document. */
+  imagesOnlyMessage?: string;
   /** Parent has area_id (AreaScoped): visibility goes through AreaAccessService. */
   areaScoped: boolean;
   /**
@@ -40,7 +44,7 @@ export interface Attachable {
 
 const model = (name: string) => `App\\Models\\${name}`;
 
-/** Parents whose module exists in Nest today (master data). Incidents, PPE, inspections and TBM follow with their milestones. */
+/** Parents whose module exists in Nest today (master data). PPE, tools, training, inspections, incidents and TBM register theirs from their own module. */
 const BUILT_IN: readonly Attachable[] = [
   { alias: 'equipment', morphClass: model('Equipment'), table: 'equipment', module: 'master', folder: 'equipment', areaScoped: true },
   { alias: 'workers', morphClass: model('Worker'), table: 'workers', module: 'master', folder: 'workers', areaScoped: true },

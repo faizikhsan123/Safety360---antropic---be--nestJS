@@ -12,6 +12,8 @@ export interface AuditedModel {
   except?: readonly string[];
   /** Columns Eloquent casts as `date:Y-m-d` (logged as `Y-m-d`). */
   dates?: readonly string[];
+  /** `time` columns (no Eloquent cast: the raw `HH:MM:SS` string is logged). */
+  times?: readonly string[];
   /** Columns Eloquent casts as `decimal:N` (logged as the fixed-scale string, e.g. "2.0"): column => N. */
   decimals?: Readonly<Record<string, number>>;
 }
@@ -67,6 +69,17 @@ export const AUDITED_MODELS: Readonly<Record<string, AuditedModel>> = {
   shared_equipment: { subject: 'SharedEquipment', except: ['deletion_reason'] },
   shared_equipment_checks: { subject: 'SharedEquipmentCheck', dates: ['checked_on'] },
   shared_equipment_submissions: { subject: 'SharedEquipmentSubmission', except: ['snapshot', 'counts'] },
+  // M8
+  checklist_templates: { subject: 'ChecklistTemplate' },
+  checklist_items: { subject: 'ChecklistItem' },
+  inspections: { subject: 'Inspection', except: ['wizard_step', 'version'], dates: ['date'] },
+  inspection_answers: { subject: 'InspectionAnswer', except: ['version'] },
+  incidents: { subject: 'Incident', dates: ['date'], times: ['time'] },
+  safety_stats: { subject: 'SafetyStat', decimals: { man_hours: 2 } },
+  tbm_sessions: { subject: 'TbmSession', dates: ['date'] },
+  tbm_attendees: { subject: 'TbmAttendee' },
+  manpower_plans: { subject: 'ManpowerPlan' },
+  sap_entries: { subject: 'SapEntry' },
 };
 
 /**

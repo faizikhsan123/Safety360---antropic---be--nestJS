@@ -90,6 +90,29 @@ export const AUDIT_SUBJECTS: Readonly<Record<string, AuditSubject>> = {
   },
   'tool-templates': { table: 'tool_templates', subject: 'ToolTemplate', permission: 'tools.view' },
   'shared-equipment-checks': { table: 'shared_equipment_checks', subject: 'SharedEquipmentCheck', permission: 'shared_equipment.view' },
+  // M8: work inspections, incidents, TBM, social & HR (area scoped; answers / checklist items / attendees show as `answer.*` / `item.*` / `attendee.*`)
+  incidents: { table: 'incidents', subject: 'Incident', permission: 'incident.view' },
+  'safety-statistics': { table: 'safety_stats', subject: 'SafetyStat', permission: 'incident.view' },
+  inspections: {
+    table: 'inspections',
+    subject: 'Inspection',
+    permission: 'inspection.view',
+    children: [['inspection_answers', 'InspectionAnswer', 'inspection_id', 'answer']],
+  },
+  'checklist-templates': {
+    table: 'checklist_templates',
+    subject: 'ChecklistTemplate',
+    permission: 'inspection.view',
+    children: [['checklist_items', 'ChecklistItem', 'checklist_template_id', 'item']],
+  },
+  'tbm-sessions': {
+    table: 'tbm_sessions',
+    subject: 'TbmSession',
+    permission: 'tbm.view',
+    children: [['tbm_attendees', 'TbmAttendee', 'tbm_session_id', 'attendee']],
+  },
+  'manpower-plans': { table: 'manpower_plans', subject: 'ManpowerPlan', permission: 'social.view' },
+  'sap-entries': { table: 'sap_entries', subject: 'SapEntry', permission: 'social.view' },
   users: { table: 'auth_user', subject: 'User', permission: 'user.manage' },
 };
 

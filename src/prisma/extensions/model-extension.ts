@@ -72,7 +72,10 @@ function logValue(value: unknown, column: string, cfg: AuditedModel): unknown {
   const scale = cfg.decimals?.[column];
   if (scale !== undefined && (value instanceof Prisma.Decimal || typeof value === 'number'))
     return (value as Prisma.Decimal).toFixed(scale);
-  if (value instanceof Date) return cfg.dates?.includes(column) ? value.toISOString().slice(0, 10) : toLaravelIso(value);
+  if (value instanceof Date) {
+    if (cfg.times?.includes(column)) return value.toISOString().slice(11, 19); // a `time` column: "09:30:00"
+    return cfg.dates?.includes(column) ? value.toISOString().slice(0, 10) : toLaravelIso(value);
+  }
   return value;
 }
 

@@ -198,6 +198,10 @@ export class AttachmentsService {
       { 'attachable_type.in': 'This record type does not accept attachments.' },
     );
     const detected = await this.inspectFile(file, errors);
+    // AttachmentStoreRequest: some parents (an inspection answer) take photos only
+    if (known?.imagesOnly && detected && detected.kind !== 'photo' && !errors.file) {
+      errors.file = [known.imagesOnlyMessage ?? 'Attach a JPEG, PNG or WebP photo.'];
+    }
     if (Object.keys(errors).length > 0) throw validationException(errors);
     if (!file || !detected) throw new Error('unreachable'); // inspectFile reported an error above
 
