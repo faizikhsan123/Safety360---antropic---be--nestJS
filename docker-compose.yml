@@ -1,0 +1,40 @@
+# Local use only: API + PostgreSQL. The database is created from the Laravel schema snapshot (schema only, no data)
+# plus the Nest-owned tables. Secrets come from your shell / an untracked .env file next to this file.
+#   POSTGRES_PASSWORD=... BETTER_AUTH_SECRET=... docker compose up --build
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: safety360_nest
+      POSTGRES_USER: safety360
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    ports:
+      - '127.0.0.1:5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./prisma/sql/laravel-schema.sql:/docker-entrypoint-initdb.d/01-laravel-schema.sql:ro
+      - ./prisma/sql/nest-owned/001_better_auth.sql:/docker-entrypoint-initdb.d/02-better-auth.sql:ro
+      - ./prisma/sql/nest-owned/002_rate_limits.sql:/docker-entrypoint-initdb.d/03-rate-limits.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U safety360 -d safety360_nest']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development # keeps /docs/api on; use production behind a proxy
+      PORT: 8004
+      DATABASE_URL: postgresql://safety360:${POSTGRES_PASSWORD}@db:5432/safety360_nest?schema=public
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET (>= 32 chars)}
+      BETTER_AUTH_URL: http://localhost:8004
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
+    ports:
+      - '127.0.0.1:8004:8004'
+
+volumes:
+  pgdata:
