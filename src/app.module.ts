@@ -30,6 +30,7 @@ import { ToolsModule } from './tools/tools.module';
 import { TrainingModule } from './training/training.module';
 import { InspectionsModule } from './inspections/inspections.module';
 import { IncidentsModule } from './incidents/incidents.module';
+import { SocialHrModule } from './social-hr/social-hr.module';
 import { TbmModule } from './tbm/tbm.module';
 import { RequestContextInterceptor } from './common/context/request-context.interceptor';
 
@@ -68,6 +69,7 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
     InspectionsModule,
     IncidentsModule,
     TbmModule,
+    SocialHrModule,
   ],
   controllers: [HealthController],
   providers: [
