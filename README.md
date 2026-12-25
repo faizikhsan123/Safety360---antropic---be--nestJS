@@ -1,10 +1,10 @@
 # SAFETY360 API (NestJS)
 
-NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M2**: M0 (scaffold, database
+NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M3**: M0 (scaffold, database
 copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes) plus users, roles / permissions, area
 scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser), plus (M2) the
 soft-delete / blame / audit-log layer, document numbering, idempotency keys, settings, meta lists, the 13 master-data families
-and the change-history endpoint. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
+and the change-history endpoint, plus (M3) attachments on private file storage. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
 
 Stack: Node.js 24 + npm, NestJS 11 (Express), TypeScript strict, Prisma 7 (`@prisma/adapter-pg`), Better Auth with
 `@thallesp/nestjs-better-auth`, PostgreSQL, class-validator, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/swagger`,
@@ -81,6 +81,9 @@ ignores), so they are preserved by **never letting Prisma manage migrations** an
 | `THROTTLE_API_PER_MINUTE`                                                                          | Requests / minute / signed-in user on `/api/v1` (default 120, Laravel's `api` limiter).                |
 | `THROTTLE_ACCOUNT_UPDATES_PER_MINUTE`                                                              | `PUT /me` + `PUT /me/password` budget per user (default 6).                                            |
 | `THROTTLE_PASSWORD_RESET_PER_MINUTE`                                                               | `POST /forgot-password` + `/reset-password` budget per IP (default 6).                                 |
+| `STORAGE_ROOT`                                                                                     | Private upload root (default `<cwd>/storage/private`, git-ignored). Same relative layout as Laravel `storage/app/private`, so point it at that folder to keep existing files. Back it up with the database. |
+| `THROTTLE_CREATE_PER_MINUTE`                                                                       | `POST /attachments` (and later create routes) per user and route (default 30, Laravel `create` limiter). |
+| `THROTTLE_UPLOAD_PER_MINUTE`                                                                       | Tech Docs uploads per user (default 10, Laravel `uploads`); declared now, first used in M10.           |
 | `MAIL_MAILER`                                                                                      | `log` (default: render with Nodemailer, log recipient + subject only; refused in production) or `smtp`. |
 | `MAIL_LOG_BODY`                                                                                    | `true` also logs the mail text (the reset link!) with the log mailer. Development only; refused in production. |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION` (`none`/`tls`/`ssl`), `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport (host required for `smtp`).                                                             |
@@ -190,6 +193,41 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
 - **Pagination links** are built from `BETTER_AUTH_URL`, not from the `Host` header.
 - **Security headers**: helmet (strict CSP for the API, relaxed only under `/docs/api`); CORS closed except `FRONTEND_ORIGIN`.
 
+### Attachments and private storage (M3)
+
+- **Routes** (all behind the session; `POST/PUT/DELETE` also CSRF): `GET /api/v1/attachments?filter[attachable_type]&filter[attachable_id]`,
+  `POST /api/v1/attachments` (multipart: `attachable_type`, `attachable_id`, `file`, `caption?`, `include_in_report?`),
+  `PUT /api/v1/attachments/:id`, `DELETE /api/v1/attachments/:id` (soft), `GET /api/v1/attachments/:id/file` (stream). The session cookie
+  authenticates the stream, so a plain `<img src>` works; there is no signed URL (Laravel K62).
+- **Registry** (`src/attachments/attachable.registry.ts`): alias -> morph class (`App\Models\Equipment`, kept so Laravel rows work), table, permission
+  module, storage folder, area scoping, optional `areaIdOf` / `canEdit`. Wired today: `equipment`, `workers`, `trainings`. A later milestone calls
+  `registry.register({...})` (or adds a line to `BUILT_IN`) for its parent: incidents, inspection-answers, ppe-*, training-records, tech-activities,
+  tbm-sessions. Attachments of a type that is not registered yet are invisible (404 / not listable) until then.
+- **Access**: always through the parent. view = `<module>.view` + parent visible, write = `<module>.update` + parent visible and not deleted; other
+  area / missing parent = 404, missing permission = 403; the owner may read attachments of a soft-deleted parent, a viewer may not. The file route
+  repeats all checks on every request (an area removed from a user applies at once). Route gate `manage-attachments` (any registered module's
+  `.update`) runs before Multer, so a viewer / guest / throttled request writes no byte.
+- **Upload pipeline**: Multer disk storage into `STORAGE_ROOT/.tmp` with a random name; one file only, 20 MB hard cap, 8 small fields, Content-Length
+  above 20 MB + 256 KB is 413 before reading. After the upload: magic bytes decide the type (JPEG, PNG, WebP, `%PDF-` at offset 0); the client mime type
+  and extension are ignored; the stored name, extension, mime and the served Content-Type all come from the detected type (`evil.html` holding a PNG is
+  `evil.png`). Then per-kind size (image 10 MB, PDF 20 MB) and per-record caps (3 images + 2 files, deleted ones not counted, parent row locked
+  `FOR UPDATE` so parallel uploads cannot overshoot). Temp files are always removed (also on error) and stale ones swept hourly.
+- **Storage** (`StorageService`: `put / stream / exists / delete`): relative paths only `{areaCode|global}/{yyyy}/{mm}/{folder}/{uuid}.{ext}`; every path (also
+  from the database) is checked: no `..`, absolute, backslash, colon, NUL, dot-leading segment (blocks `.tmp`), must stay inside the root. Only the
+  `local` disk exists; a row of another disk is 404. Swapping in an S3-compatible store later means replacing this one class.
+- **Serving**: `Content-Type` from a constant map by stored extension (never the row), `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`,
+  `Cross-Origin-Resource-Policy: same-origin`, `Cache-Control: private, no-store`; images add `Content-Security-Policy: default-src 'none'; sandbox`; PDFs omit
+  the CSP (the browser PDF viewer needs that, same as Laravel). Own throttle bucket `file` (300/min, replaces the 120/min `api` bucket, like Laravel's web group).
+- **Purge**: permanently deleting a worker / training / equipment (`DELETE /:id/force`) deletes its attachment rows (soft-deleted ones too, each with a
+  `force_deleted` activity-log entry) AND their files, only after the parent delete succeeded (a blocked 409 delete keeps everything).
+- **Blame + audit + soft delete**: `attachments` is registered in the audited-model registry (created_by / updated_by, activity log `App\Models\Attachment`,
+  soft delete; the file stays until the parent is purged).
+- **Images are stored byte-for-byte**: Laravel does not resize, re-encode, strip EXIF or generate thumbnails (`putFileAs` of the upload), so neither does Nest
+  and `sharp` is NOT added (no justification: no behaviour to port, a native dependency, and re-encoding would change stored bytes). Consequence kept from
+  Laravel: EXIF (including GPS) stays in the stored photo; private files are only served to authorised sessions. A later hardening could strip EXIF.
+- **Idempotency**: Laravel does not put `idempotent` on `POST /attachments` (only the `create` throttle), so Nest does not either (the key fingerprint
+  could not cover the file bytes anyway).
+
 ### Packages beyond the plan (written reasons)
 
 | Package                                                                                                                | Reason                                                                                           |
@@ -198,6 +236,7 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
 | `@prisma/adapter-pg`, `pg`                                                                                             | Prisma 7 requires a driver adapter; `pg` also serves the index-check script.                     |
 | `bcryptjs`                                                                                                             | Pure-JS bcrypt (no native build on Windows) that verifies Laravel `$2y$` hashes.                 |
 | `helmet`, `cookie-parser`                                                                                              | Security headers; reading the XSRF / device cookies.                                             |
+| `multer`, `@types/multer`                                                                                              | Disk-storage multipart intake of attachments (already the engine of `@nestjs/platform-express`; now a direct dependency because the upload interceptor uses it). |
 | `dotenv`                                                                                                               | Load `.env` / `.env.test` (Nest's ConfigModule was dropped: a small typed `loadEnv()` suffices). |
 | `ts-node`, `ts-jest`, `typescript-eslint`, `eslint-config-prettier`, `eslint-plugin-prettier`, `globals`, `@eslint/js` | Scripts, Jest TS transform, lint toolchain.                                                      |
 
@@ -218,8 +257,8 @@ plan says Prisma 7, and `@prisma/client` latest is 7.10.1). `@nestjs/swagger@11`
 - [ ] Two man-hours labels (technical 532 vs total work 1,225) are never merged (K86); Aug 2026 reference case (111 tasks,
       PM 442 h, CM 90 h, YTD 6,810.5, TNA 63.9%, 9 TBM sessions).
 - [ ] Exports: xlsx cap 20,000 rows; PDF cap 1,000 rows, shared browser, concurrency 2, 30 s timeout.
-- [ ] Uploads on private storage with the same relative paths; magic-byte check; 3 images + 2 files per record.
-- [ ] Throttles: login, password-reset 6/min, account-update, api (done, M1); exports, heavy-read, uploads 10/min, create (later milestones).
+- [x] Uploads on private storage with the same relative paths; magic-byte check; 3 images + 2 files per record (M3, for the parents that exist: equipment, workers, trainings).
+- [ ] Throttles: login, password-reset 6/min, account-update, api (done, M1); `create` 30/min and the attachment `file` stream 300/min (done, M3); `uploads` 10/min is declared (first user: Tech Docs, M10); exports and heavy-read (later milestones).
 - [ ] Record real Laravel responses as golden fixtures before porting each family.
 - [ ] Enums stay text columns + TS constants; no Prisma enums.
 - [ ] 405 for a wrong method on a known route (Nest answers 404 today).

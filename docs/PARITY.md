@@ -80,8 +80,7 @@ Not ported in M2, with the reason:
   those tables (inspections / incidents); the master seeders are not ported (the Nest database is copied from Laravel).
 - `test_lookups_master_is_gone`: there is no Laravel route to be absent from; covered by the route-permission enumeration test.
 - Hard-deleting a user that is referenced by blame columns: the FK is dropped in Nest (see below), so there is nothing to test.
-- Attachment FILES of a force-deleted worker / training / equipment: only the `attachments` rows are removed in M2; deleting the files
-  from the storage disk comes with the Storage layer in M3 (orphan files are harmless until then).
+- Attachment FILES of a force-deleted worker / training / equipment: only the `attachments` rows were removed in M2; the files are now deleted too (M3, see below).
 - Phase14cSecurityTest: the master-data parts (mass assignment, IDOR, 409 on referenced records) are covered in master-data; the
   upload / export parts belong to M3 / M10.
 
@@ -138,12 +137,65 @@ Not done, documented only: CSRF token session binding (the double-submit token i
 Dockerfile / compose, an absolute (non-sliding) session lifetime, and the L3 lockout design (an attacker who knows the email can
 lock the account for 15 minutes; this is Laravel's behaviour and the known-device cookie is the mitigation).
 
+## Done in M3 (attachments + private storage)
+
+| Laravel                                                                                            | Nest                                                                                         |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `AttachmentController` index / store / update / destroy, `file` (web group, session cookie)         | `AttachmentsController` + `AttachmentsService` (`src/attachments/`)                          |
+| `config('safety360.attachables')`                                                                   | `AttachableRegistry` (equipment, workers, trainings today; later milestones register theirs) |
+| `AttachmentService::store` (finfo, caps under lock, folder layout, `cleanName`)                      | `AttachmentsService.store` + `sniff.ts` (magic bytes) + `AttachmentUploadInterceptor` (Multer) |
+| `Storage::disk('local')` (`storage/app/private`)                                                    | `StorageService` (`STORAGE_ROOT`, same relative layout)                                      |
+| `Attachment::forceDeleted` + `MasterDataService::forceDelete` attachment cleanup                    | `AttachmentsService.purgeFor`, called by `MasterService.forceDestroy` (rows + files)         |
+| `Gate manage-attachments`, `throttle:create`, `throttle:300,1` on the file route                    | gate `manage-attachments` in `PermissionsGuard`, limiters `create` (30/min) and `file` (300/min) |
+
+Laravel case -> Nest test (`test/attachments.e2e-spec.ts`, 28 tests):
+
+| Laravel test case                                                                  | Nest test                                                                                                   |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| AttachmentTest `permanent_equipment_deletion_removes_active_and_deleted_photo_files` | "permanent parent deletion purges attachment rows AND files"; + workers / trainings variant                 |
+| `referenced_equipment_keeps_its_photos_when_permanent_deletion_is_blocked`          | "a referenced parent keeps its attachments and files when the permanent delete is blocked (409)"            |
+| `equipment_photo_upload_list_view_edit_delete`                                      | "equipment photo: upload, list, stream, edit, delete (soft) ..." (headers, photos_count, newest first)      |
+| `file_rules`                                                                        | "file rules: sizes, types, unknown parent type, missing / deleted parent"                                   |
+| `global_records_use_the_global_folder`                                              | "global parents use the global folder, area parents their area code"                                        |
+| `viewer_reads_in_own_area_only_and_never_writes`                                    | "viewer: reads own area only ..., never writes (403), even before validation"                               |
+| `file_needs_a_session_and_the_parents_area`                                         | "file route: session needed, parent area re-checked on every request, deactivated account 401"              |
+| `guest_cannot_open_a_file`                                                          | "guest gets JSON 401 on every attachment route and nothing is written"                                      |
+| `stored_name_takes_the_extension_of_the_detected_type`                              | same name                                                                                                   |
+| `non_string_attachable_type_is_a_validation_error`                                  | "a non-string / unknown attachable_type is a 422, not a 500 (I8)"                                           |
+| AttachmentLimitsTest (5 cases)                                                      | "limits endpoint ...", "capped separately per record", "deleted attachments do not count; above the cap", "size boundaries", config-follow case is not applicable (constants) |
+| Phase14cSecurityTest L1 (html payload refused, tampered row mime / extension)        | "content is sniffed ...", "a tampered stored path / extension / disk is never streamed"                     |
+| Phase14cSecurityTest L2 (viewer / deleted parent)                                    | "file rules" (deleted parent), "viewer ..." ; owner reads attachments of a deleted parent (`file rules`)     |
+| Security rounds 2 / 3 upload parts (extension spoofing, polyglot, CORP / nosniff)    | "mime / name mismatch", "polyglot ...", "path traversal in the client file name ..."                       |
+| (new in Nest)                                                                       | parallel uploads vs cap, CSRF 419 writes nothing, request ceilings, registry, StorageService round trip, temp sweep, `create` throttle 429, unregistered parent types invisible |
+
+Not ported / differences:
+
+- **Throttle on `POST /attachments` is `create` (30/min per user and route), not `uploads` (10/min)**: that is what Laravel's route uses; the
+  `uploads` limiter belongs to Tech Docs uploads (M10). Both buckets exist in `limiters.ts` (env `THROTTLE_CREATE_PER_MINUTE`, `THROTTLE_UPLOAD_PER_MINUTE`).
+  If a stricter limit on attachments is wanted, add `@Limiter('uploads')` to `AttachmentsController.store` (one line).
+- Parents not wired yet (their module is not ported): `incidents`, `inspection-answers` (images only + inspection draft lock `mutate`), `ppe-observations`,
+  `ppe-inspection-results` (+ PPE inspection lock), `ppe-issues`, `ppe-receipts`, `training-records` (area through the worker), `tech-activities`, `tbm-sessions`.
+  `AttachableRegistry` has the hooks for them (`areaIdOf`, `canEdit`); the Laravel `mutate` locks come with those milestones. Their existing `attachments`
+  rows are invisible (404) until the parent is registered. Laravel tests that upload to those parents move with their milestone.
+- `equipment` detail / list `photos_count` was already done in M2 and is covered again here.
+- Only the `local` disk is supported (Laravel config also names `s3`, unused); rows with another disk are 404.
+- Image content is not re-validated beyond the magic bytes (finfo does the same); no EXIF stripping / resize / thumbnails (Laravel does none).
+- The `Content-Disposition` filename is built by hand (ASCII fallback + RFC 5987), equivalent to Symfony's but not byte-identical for exotic names.
+- Laravel returns `Cache-Control: no-store, private`; Nest sends `private, no-store` (same directives, different order).
+- Not verified: behaviour with files > 20 MB on a slow link through Cloudflare / Caddy body limits (set `request_body max_size` >= 21 MB for `/api/v1/attachments`).
+
+### M2 fix found by the M3 tests
+
+- `findRecord(..., withTrashed)` wrapped the soft-delete marker inside `AND` together with the area scope, so deleted rows of the area-scoped masters
+  (workers, equipment, contracts) were invisible to `show`, `restore` and `force` (404). The marker is now at the top level of the `where`. The attachment tests exercise
+  restore / force of equipment and workers.
+
 ## Still to port
 
 | Milestone                                                  | Endpoint families (Laravel controllers)                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Laravel tests to port                                                                                                                                                                    |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | ~~M2 common infra + master data~~ (done, see below)        | query parser (filter/sort/include), paginator, soft-delete extension, Blameable, activity log (`ActivityLogController`), `NumberService`, idempotency middleware, `MetaController`, `SettingsController`, 13 master slugs (generic controller: `MasterDataController`, `CategoryMasterController`, `PositionController`, `ContractController`, `InstrumentTypeController`, `IncidentTypeController`, `ActivityCategoryController`, ...), `workers/available`, `PpeCheckTypeController` criteria | MasterDataCrudTest, ActivityLogTest, BlameableTest, NumberServiceTest, SettingsAndMetaTest, StandaloneMasterSeederTest, PlantAreaLocationTest, Phase14cRestoreTest, Phase14cSecurityTest |
-| M3 attachments + storage                                   | `AttachmentController` (+ `GET api/v1/attachments/{id}/file` with session cookie), limits 3 images + 2 files, magic-byte check                                                                                                                                                                                                                                                                                                                                                                  | AttachmentTest, AttachmentLimitsTest                                                                                                                                                     |
+| ~~M3 attachments + storage~~ (done, see below)                                   | `AttachmentController` (+ `GET api/v1/attachments/{id}/file` with session cookie), limits 3 images + 2 files, magic-byte check                                                                                                                                                                                                                                                                                                                                                                  | AttachmentTest, AttachmentLimitsTest                                                                                                                                                     |
 | M4 technical activity                                      | `TechActivityController` (+Result, Notif), `TechAnalyticsController`, `PmiCoverageController`, `TagHistoryController`, `EquipmentController`                                                                                                                                                                                                                                                                                                                                                    | TechActivityTest, TechAnalyticsTest, TechActivitySeederTest                                                                                                                              |
 | M5 training                                                | `TrainingController`, `TrainingRecordController`, requirements, TNA catalog, training report                                                                                                                                                                                                                                                                                                                                                                                                    | TrainingRecordTest, TrainingRequirementTest, TnaCatalogTest, TrainingReportTest, TrainingRecordSeederTest                                                                                |
 | M6 PPE                                                     | `Ppe*Controller` (items, categories, stock, receipts, issues, distribution, inspections, observations, check types)                                                                                                                                                                                                                                                                                                                                                                             | PpeInventoryTest, PpeDistributionTest, PpeInspectionTest, PpeObservationTest, EquipmentPpeTest, RelatedEquipmentPpeSeederTest                                                            |
