@@ -1,10 +1,10 @@
 # SAFETY360 API (NestJS)
 
-NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M6**: M0 (scaffold, database
+NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M7**: M0 (scaffold, database
 copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes) plus users, roles / permissions, area
 scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser), plus (M2) the
 soft-delete / blame / audit-log layer, document numbering, idempotency keys, settings, meta lists, the 13 master-data families
-and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history, plus (M5) training requirements, training records and the training pages, plus (M6) PPE (inspections, observations, stock, issues, receipts, cards). Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
+and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history, plus (M5) training requirements, training records and the training pages, plus (M6) PPE (inspections, observations, stock, issues, receipts, cards), plus (M7) tools and shared equipment (catalog, stock, inspections, monthly checks, submissions). Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
 
 Stack: Node.js 24 + npm, NestJS 11 (Express), TypeScript strict, Prisma 7 (`@prisma/adapter-pg`), Better Auth with
 `@thallesp/nestjs-better-auth`, PostgreSQL, class-validator, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/swagger`,
@@ -234,6 +234,19 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
   An Out above the balance needs an `excess_reason` (copied into the note); that is the only way a balance goes negative. Like Laravel, editing / deleting a receipt is NOT refused when it would push a balance negative.
 - **Env / migrations**: none (existing `THROTTLE_CREATE_PER_MINUTE`, `THROTTLE_HEAVY_PER_MINUTE`). The 409 error body now keeps a machine `code` when the thrown error has one (`possible_duplicate` for a repeated PPE Out).
 - Dashboard hooks ported for M9: `PpeObservationsService.monthlyTrend / rangeRates`, `PpeInspectionService.areasNotCompleted`.
+
+### Tools and shared equipment (M7)
+
+- **Routes** (`src/tools/`, `src/shared-equipment/`; permission modules `tools.*` and `shared_equipment.*`; writes also CSRF; viewers hold `*.view` only; lists, details and writes are area scoped where the table has an area, another area's record is a 404):
+  - Catalog: `/tool-categories` and `/tools` (`GET`, `POST` (create limiter), `GET|PUT|DELETE /:id`, `POST /:id/restore`, `DELETE /:id/force` with body `{reason}`), `/tool-templates` (`GET|POST`, `GET|PUT|DELETE /:id`; PUT replaces all items, soft deleting the old ones). A category with live tools cannot be deleted (422).
+  - Stock: `GET /tool-stock` (cards + top-level `summary`), `GET /tool-ledger`, `GET /tool-distribution`, `GET /workers/:id/tool-card`; receipts `/tool-receipts` (full CRUD + restore + force; `meta.balance` on writes), issues `GET /tool-issues/context`, `POST /tool-issues` (create limiter + Idempotency-Key + 30 s `possible_duplicate` 409), `GET|PUT|DELETE /tool-issues/:id` (PUT = reason / note only, DELETE is always 422 "final").
+  - Inspections: `GET /tool-inspections` (history), `GET /tool-inspections/board`, `POST /tool-inspections` and `POST /tool-inspections/start` (idempotent per worker / month, 200), `GET|PUT /:id`, `PUT /:id/rows/:rowId`, `POST /:id/mark-all-available`, `POST /:id/submit` (idempotent; 422 with `errors.{inspected_on,inspected_by_worker_id,rows}` + `pending_rows`; stores `counts` + `snapshot`), `POST /:id/reopen` (body `{reason}`, min 5); a submitted inspection answers 409 to every write.
+  - Shared equipment: `/shared-equipment-categories` (CRUD + restore + force), `/shared-equipment` units (CRUD + restore + force; code unique per area, ignoring case), `GET /shared-equipment/checks` (monthly view + summary + submission state per area), `PUT|DELETE /shared-equipment/:id/checks/:period` (201 on create, 200 on replace; period route 404 unless `YYYY-MM`), `GET|POST /shared-equipment/submissions`, `GET /submissions/:id`, `POST /submissions/:id/reopen`.
+  - Change history subjects: `tool-categories`, `tools`, `tool-templates`, `tool-receipts`, `tool-issues`, `tool-inspections` (+ `row`), `shared-equipment-categories`, `shared-equipment` (+ `check`), `shared-equipment-submissions`. `snapshot` and `counts` are never logged.
+- **Stock** is computed like PPE (received minus issued, set-based) and every receipt / issue write holds `pg_advisory_xact_lock(360200)` plus the worker / tool row locks. The catalog and receipts reuse the generic `MasterService` engine with their own definitions (`tools.defs.ts`); they are not part of the 13 master slugs.
+- **Lock order** (submission, area, unit): a submit or reopen locks the month first, then the area, then the units; a unit area change locks both areas (lowest id first) and refuses when a check of the unit lies in a submitted month.
+- **Env / migrations**: none. The unique-violation map gained the tool / shared equipment name and code indexes.
+- Not ported in M7: the xlsx / pdf exports (M10), the Laravel seeders and migration tests. Laravel has no attachments for these tables, so nothing was added to the attachable registry.
 
 ### Attachments and private storage (M3)
 
