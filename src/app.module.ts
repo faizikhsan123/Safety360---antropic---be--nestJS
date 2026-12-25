@@ -25,6 +25,8 @@ import { StorageModule } from './storage/storage.module';
 import { CacheModule } from './common/cache/cache.module';
 import { TechActivitiesModule } from './tech-activities/tech-activities.module';
 import { PpeModule } from './ppe/ppe.module';
+import { SharedEquipmentModule } from './shared-equipment/shared-equipment.module';
+import { ToolsModule } from './tools/tools.module';
 import { TrainingModule } from './training/training.module';
 import { RequestContextInterceptor } from './common/context/request-context.interceptor';
 
@@ -58,6 +60,8 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
     TechActivitiesModule,
     TrainingModule,
     PpeModule,
+    ToolsModule,
+    SharedEquipmentModule,
   ],
   controllers: [HealthController],
   providers: [

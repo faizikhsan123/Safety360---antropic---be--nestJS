@@ -28,6 +28,13 @@ function masterUniqueConstraints(): Record<string, { field: string; message: str
     // Laravel reports a code race on `name` (the controller default); the field that really collided is more useful
     ['trainings_code_unique', 'code'],
     ['users_email_lower_unique', 'email'],
+    // M7
+    ['tools_name_unique', 'name'],
+    ['tools_code_unique', 'code'],
+    ['tool_categories_name_unique', 'name'],
+    ['tool_templates_name_unique', 'name'],
+    ['shared_equipment_categories_name_unique', 'name'],
+    ['shared_equipment_area_code_unique', 'code'],
   ];
   return Object.fromEntries(
     entries.map(([name, field]) => [

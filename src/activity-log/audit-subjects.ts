@@ -61,6 +61,35 @@ export const AUDIT_SUBJECTS: Readonly<Record<string, AuditSubject>> = {
   'ppe-issues': { table: 'ppe_issues', subject: 'PpeIssue', permission: 'ppe.view' },
   'ppe-not-applicable': { table: 'ppe_not_applicable', subject: 'PpeNotApplicable', permission: 'ppe.view' },
   'ppe-receipts': { table: 'ppe_receipts', subject: 'PpeReceipt', permission: 'ppe.view' },
+  // M7: shared equipment (area scoped; the unit's history also lists its monthly checks as check.*) and tool kits
+  'shared-equipment': {
+    table: 'shared_equipment',
+    subject: 'SharedEquipment',
+    permission: 'shared_equipment.view',
+    children: [['shared_equipment_checks', 'SharedEquipmentCheck', 'shared_equipment_id', 'check']],
+  },
+  'shared-equipment-categories': {
+    table: 'shared_equipment_categories',
+    subject: 'SharedEquipmentCategory',
+    permission: 'shared_equipment.view',
+  },
+  'shared-equipment-submissions': {
+    table: 'shared_equipment_submissions',
+    subject: 'SharedEquipmentSubmission',
+    permission: 'shared_equipment.view',
+  },
+  'tool-categories': { table: 'tool_categories', subject: 'ToolCategory', permission: 'tools.view' },
+  tools: { table: 'tools', subject: 'Tool', permission: 'tools.view' },
+  'tool-receipts': { table: 'tool_receipts', subject: 'ToolReceipt', permission: 'tools.view' },
+  'tool-issues': { table: 'tool_issues', subject: 'ToolIssue', permission: 'tools.view' },
+  'tool-inspections': {
+    table: 'tool_inspections',
+    subject: 'ToolInspection',
+    permission: 'tools.view',
+    children: [['tool_inspection_rows', 'ToolInspectionRow', 'tool_inspection_id', 'row']],
+  },
+  'tool-templates': { table: 'tool_templates', subject: 'ToolTemplate', permission: 'tools.view' },
+  'shared-equipment-checks': { table: 'shared_equipment_checks', subject: 'SharedEquipmentCheck', permission: 'shared_equipment.view' },
   users: { table: 'auth_user', subject: 'User', permission: 'user.manage' },
 };
 

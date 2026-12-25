@@ -55,6 +55,18 @@ export const AUDITED_MODELS: Readonly<Record<string, AuditedModel>> = {
   ppe_issues: { subject: 'PpeIssue', dates: ['date'] },
   ppe_receipts: { subject: 'PpeReceipt', dates: ['date'] },
   ppe_not_applicable: { subject: 'PpeNotApplicable' },
+  // M7
+  tool_categories: { subject: 'ToolCategory', except: ['deletion_reason'] },
+  tools: { subject: 'Tool', except: ['deletion_reason'] },
+  tool_receipts: { subject: 'ToolReceipt', except: ['deletion_reason'], dates: ['date'] },
+  tool_issues: { subject: 'ToolIssue', dates: ['date'] },
+  tool_templates: { subject: 'ToolTemplate', except: ['deletion_reason'] },
+  tool_inspections: { subject: 'ToolInspection', except: ['snapshot', 'counts'], dates: ['inspected_on'] },
+  tool_inspection_rows: { subject: 'ToolInspectionRow' },
+  shared_equipment_categories: { subject: 'SharedEquipmentCategory', except: ['deletion_reason'] },
+  shared_equipment: { subject: 'SharedEquipment', except: ['deletion_reason'] },
+  shared_equipment_checks: { subject: 'SharedEquipmentCheck', dates: ['checked_on'] },
+  shared_equipment_submissions: { subject: 'SharedEquipmentSubmission', except: ['snapshot', 'counts'] },
 };
 
 /**
