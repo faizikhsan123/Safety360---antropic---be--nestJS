@@ -42,6 +42,7 @@ export const AUDITED_MODELS: Readonly<Record<string, AuditedModel>> = {
   ppe_check_types: { subject: 'PpeCheckType' },
   ppe_criteria: { subject: 'PpeCriterion' },
   app_settings: { subject: 'AppSetting' },
+  attachments: { subject: 'Attachment' },
   training_records: { subject: 'TrainingRecord', dates: ['date', 'scheduled_date', 'expiry_date'] },
   training_requirements: { subject: 'TrainingRequirement' },
 };

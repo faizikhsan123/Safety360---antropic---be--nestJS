@@ -20,6 +20,8 @@ import { DatabaseHealthIndicator, HealthController } from './health/health.contr
 import { PrismaModule } from './prisma/prisma.module';
 import { MasterModule } from './master/master.module';
 import { MetaModule } from './meta/meta.module';
+import { AttachmentsModule } from './attachments/attachments.module';
+import { StorageModule } from './storage/storage.module';
 import { RequestContextInterceptor } from './common/context/request-context.interceptor';
 
 @Module({
@@ -35,12 +37,16 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
           loginPerIpPerMinute: LOGIN_LIMITS.perIpPerMinute,
           accountUpdatesPerMinute: env.accountUpdatesPerMinute,
           passwordResetPerMinute: env.passwordResetPerMinute,
+          createPerMinute: env.createPerMinute,
+          uploadPerMinute: env.uploadPerMinute,
         }),
     }),
     TerminusModule,
     MailModule,
     AreasModule,
     AuthFacadeModule,
+    StorageModule,
+    AttachmentsModule,
     MasterModule,
     MetaModule,
   ],

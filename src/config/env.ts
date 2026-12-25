@@ -1,3 +1,5 @@
+import { join, resolve } from 'node:path';
+
 export interface AppEnv {
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
@@ -21,6 +23,12 @@ export interface AppEnv {
   accountUpdatesPerMinute: number;
   /** POST /forgot-password + /reset-password budget per IP per minute (Laravel limiter password-reset = 6). */
   passwordResetPerMinute: number;
+  /** POST routes that create rows or upload files, per signed-in user and route (Laravel limiter `create`, THROTTLE_CREATE_PER_MINUTE = 30). */
+  createPerMinute: number;
+  /** Tech Docs uploads per signed-in user (Laravel limiter `uploads`, THROTTLE_UPLOAD_PER_MINUTE = 10). Used from M10. */
+  uploadPerMinute: number;
+  /** Private file root (STORAGE_ROOT). Same relative layout as Laravel storage/app/private; default `<cwd>/storage/private`. */
+  storageRoot: string;
   mail: MailEnv;
 }
 
@@ -160,6 +168,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     apiPerMinute: positiveInt(get('THROTTLE_API_PER_MINUTE'), 120),
     accountUpdatesPerMinute: positiveInt(get('THROTTLE_ACCOUNT_UPDATES_PER_MINUTE'), 6),
     passwordResetPerMinute: positiveInt(get('THROTTLE_PASSWORD_RESET_PER_MINUTE'), 6),
+    createPerMinute: positiveInt(get('THROTTLE_CREATE_PER_MINUTE'), 30),
+    uploadPerMinute: positiveInt(get('THROTTLE_UPLOAD_PER_MINUTE'), 10),
+    storageRoot: resolve(get('STORAGE_ROOT') ?? join(process.cwd(), 'storage', 'private')),
     mail: loadMailEnv(get),
   };
   if (nodeEnv === 'production') assertProductionSafe(env, trust);

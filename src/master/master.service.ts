@@ -1,4 +1,6 @@
 import { HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AttachableRegistry } from '../attachments/attachable.registry';
+import { AttachmentsService } from '../attachments/attachments.service';
 import { AreaAccessService, type AreaUser } from '../areas/area-access.service';
 import { ClockService } from '../common/clock/clock.service';
 import { toBigIntId } from '../common/http/numeric-id.pipe';
@@ -16,8 +18,6 @@ import type { Delegate, Json, MasterDef, Row, SortSpec, Tables } from './master.
 const ALWAYS_SORTABLE = ['id', 'created_at', 'updated_at', 'deleted_at'];
 const HARD_DELETE_NOT_ALLOWED = 'Delete the record first; hard delete is only allowed from Deleted data.';
 const STILL_REFERENCED = 'This record is still referenced. Keep it in Deleted data to preserve history.';
-/** Eloquent models of the master families that carry HasAttachments (polymorphic, no database foreign key). */
-const HAS_ATTACHMENTS = new Set(['Worker', 'Training', 'Equipment']);
 
 const BOOLEAN_TRUE = new Set(['1', 'true', 't', 'yes', 'on']);
 const BOOLEAN_FALSE = new Set(['0', 'false', 'f', 'no', 'off']);
@@ -51,6 +51,8 @@ export class MasterService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly areas: AreaAccessService,
+    private readonly attachments: AttachmentsService,
+    private readonly attachmentRegistry: AttachableRegistry,
     clock: ClockService,
   ) {
     this.defs = new Map(buildMasterDefs(prisma, clock).map((def) => [def.slug, def]));
@@ -83,7 +85,9 @@ export class MasterService {
     const conditions = { id: key ?? -1n, ...(withTrashed ? WITH_TRASHED : {}) }; // a malformed id matches nothing -> 404
     const row = await this.tables(this.prisma.db)
       .table(def.model)
-      .findFirst({ where: def.areaScoped ? await this.areas.scopedWhere(user, conditions) : conditions });
+      // the scope goes in `AND`, so a `deleted_at` key of `conditions` (withTrashed) stays at the top level where the soft-delete
+      // extension looks for it; wrapping both in AND would hide deleted rows of area-scoped masters (M2 fix found by the M3 tests)
+      .findFirst({ where: def.areaScoped ? { ...conditions, ...(await this.areas.scopedWhere(user, {})) } : conditions });
     if (!row) throw this.notFound(def, id);
     return row;
   }
@@ -241,12 +245,10 @@ export class MasterService {
     }
     this.logger.log(JSON.stringify({ message: 'Master record permanently deleted', table: def.model, id, reason }));
 
-    // Polymorphic attachments have no database FK: clean their rows only after the parent delete succeeded.
-    // (The files on disk are removed by the storage layer in M3; see docs/PARITY.md.)
-    if (HAS_ATTACHMENTS.has(def.subject)) {
-      await this.prisma
-        .$executeRaw`DELETE FROM attachments WHERE attachable_type = ${`App\\Models\\${def.subject}`} AND attachable_id = ${BigInt(id)}`;
-    }
+    // Polymorphic attachments have no database FK: purge their rows AND files only after the parent delete succeeded
+    // (Laravel `attachments()->withTrashed()->each->forceDelete()`). Only record types registered as attachable have any.
+    const morphClass = `App\\Models\\${def.subject}`;
+    if (this.attachmentRegistry.findByMorph(morphClass)) await this.attachments.purgeFor(morphClass, id);
   }
 
   // ---------- workers/available ----------

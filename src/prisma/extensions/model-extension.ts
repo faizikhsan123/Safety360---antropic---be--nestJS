@@ -236,13 +236,16 @@ export function modelExtension(clock: ClockService) {
 
         /**
          * Permanent delete of a row that is already soft deleted (the caller checked): writes `deletion_reason` first
-         * (a normal logged update), deletes the row, logs `force_deleted`. A foreign key violation propagates (code 23503).
+         * when a reason is given (a normal logged update; omit it for rows Eloquent deletes without a reason, e.g. purged attachments), deletes the row, logs `force_deleted`. A foreign key violation propagates (code 23503).
          */
-        async forceDelete<T>(this: T, id: number | bigint, reason: string): Promise<void> {
+        async forceDelete<T>(this: T, id: number | bigint, reason?: string): Promise<void> {
           const ctx = Prisma.getExtensionContext(this) as unknown as ModelContext;
           const model = ctx.$name;
           const self = this as unknown as { modify(id: number | bigint, data: Row, o: { trashed: boolean }): Promise<Row | null> };
-          const row = has(model, 'deletion_reason') ? await self.modify(id, { deletion_reason: reason }, { trashed: true }) : null;
+          const row =
+            reason !== undefined && has(model, 'deletion_reason')
+              ? await self.modify(id, { deletion_reason: reason }, { trashed: true })
+              : null;
           const last = row ?? (await raw(ctx).findFirst({ where: { id: BigInt(id) } }));
           if (!last) return;
           await raw(ctx).delete({ where: { id: BigInt(id) } });

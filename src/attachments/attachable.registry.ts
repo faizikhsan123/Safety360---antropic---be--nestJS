@@ -1,0 +1,71 @@
+import { Injectable } from '@nestjs/common';
+
+/**
+ * One record type that accepts attachments (Laravel config `safety360.attachables`). A later milestone registers its parent
+ * with `AttachableRegistry.register()` from its own module (or adds it to BUILT_IN below); nothing else changes.
+ */
+export interface Attachable {
+  /** Frontend slug, `filter[attachable_type]` / `attachable_type`. */
+  alias: string;
+  /** Eloquent morph class stored in attachments.attachable_type (the Laravel rows keep working). */
+  morphClass: string;
+  /** Prisma delegate / table of the parent. */
+  table: string;
+  /** Permission module: `<module>.view` to see, `<module>.update` to add / edit / delete. */
+  module: string;
+  /** Storage folder below `{area}/{yyyy}/{mm}/`. */
+  folder: string;
+  /** Parent has area_id (AreaScoped): visibility goes through AreaAccessService. */
+  areaScoped: boolean;
+  /** Area id used for the storage folder when it is not the parent's own `area_id` (Laravel `attachmentAreaId`). */
+  areaIdOf?(row: Record<string, unknown>): Promise<bigint | null> | bigint | null;
+  /** Laravel `canEditAttachments`: false => 422 "This record is read-only." */
+  canEdit?(row: Record<string, unknown>): boolean;
+}
+
+const model = (name: string) => `App\\Models\\${name}`;
+
+/** Parents whose module exists in Nest today (master data). Incidents, PPE, inspections, TBM, activities follow with their milestones. */
+const BUILT_IN: readonly Attachable[] = [
+  { alias: 'equipment', morphClass: model('Equipment'), table: 'equipment', module: 'master', folder: 'equipment', areaScoped: true },
+  { alias: 'workers', morphClass: model('Worker'), table: 'workers', module: 'master', folder: 'workers', areaScoped: true },
+  { alias: 'trainings', morphClass: model('Training'), table: 'trainings', module: 'master', folder: 'trainings', areaScoped: false },
+];
+
+@Injectable()
+export class AttachableRegistry {
+  private readonly byAlias = new Map<string, Attachable>();
+  private readonly byMorph = new Map<string, Attachable>();
+
+  constructor() {
+    BUILT_IN.forEach((a) => this.register(a));
+  }
+
+  register(attachable: Attachable): void {
+    if (this.byAlias.has(attachable.alias)) throw new Error(`Attachable "${attachable.alias}" is already registered`);
+    this.byAlias.set(attachable.alias, attachable);
+    this.byMorph.set(attachable.morphClass, attachable);
+  }
+
+  aliases(): string[] {
+    return [...this.byAlias.keys()];
+  }
+
+  all(): Attachable[] {
+    return [...this.byAlias.values()];
+  }
+
+  /** Own-property lookup only: an alias such as `__proto__` or `constructor` is unknown. */
+  find(alias: unknown): Attachable | undefined {
+    return typeof alias === 'string' ? this.byAlias.get(alias) : undefined;
+  }
+
+  findByMorph(morphClass: string): Attachable | undefined {
+    return this.byMorph.get(morphClass);
+  }
+
+  /** The modules whose `.update` permission opens the attachment write routes (Gate `manage-attachments`). */
+  modules(): string[] {
+    return [...new Set(this.all().map((a) => a.module))];
+  }
+}

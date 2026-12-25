@@ -11,9 +11,12 @@ import type { AuthedRequest } from '../../auth/session.guard';
  *   login           POST /login, per IP                                          30 / min
  *   password-reset  POST /forgot-password and POST /reset-password, per IP        6 / min
  *   account-update  PUT /me and PUT /me/password, per signed-in user              6 / min
+ *   create          POST that creates rows / uploads files, per user AND route   30 / min  (THROTTLE_CREATE_PER_MINUTE)
+ *   uploads         Tech Docs uploads (M10), per signed-in user                  10 / min  (THROTTLE_UPLOAD_PER_MINUTE)
+ *   file            GET attachment file stream, per user; REPLACES `api`        300 / min  (Laravel `throttle:300,1` on the web group)
  * Counters are in memory (single API process, like M0); a second instance needs a shared store (see docs/PARITY.md).
  */
-export type LimiterName = 'login' | 'password-reset' | 'account-update';
+export type LimiterName = 'login' | 'password-reset' | 'account-update' | 'create' | 'uploads' | 'file';
 
 export const LIMITERS_KEY = 'limiters';
 /** Opt a handler in to one of the named buckets (`api` is automatic for every non-public route). */
@@ -36,6 +39,9 @@ export function buildThrottlers(env: {
   loginPerIpPerMinute: number;
   accountUpdatesPerMinute: number;
   passwordResetPerMinute: number;
+  createPerMinute?: number;
+  uploadPerMinute?: number;
+  filePerMinute?: number;
 }): ThrottlerOptions[] {
   const named = (name: LimiterName, limit: number): ThrottlerOptions => ({
     name,
@@ -52,11 +58,20 @@ export function buildThrottlers(env: {
       limit: env.apiPerMinute,
       getTracker: tracker,
       generateKey,
-      skipIf: (ctx) => reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets(ctx)) === true,
+      // the file stream has its own (looser) bucket, like Laravel's web-group route
+      skipIf: (ctx) => reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets(ctx)) === true || usesLimiter(ctx, 'file'),
     },
     named('login', env.loginPerIpPerMinute),
     named('password-reset', env.passwordResetPerMinute),
     named('account-update', env.accountUpdatesPerMinute),
+    // Laravel keys `create` by user + route uri; Nest's route path is the same granularity.
+    {
+      ...named('create', env.createPerMinute ?? 30),
+      generateKey: (ctx: ExecutionContext, trackerString: string, name: string) =>
+        `${name}|${trackerString}|${ctx.switchToHttp().getRequest<{ route?: { path?: string } }>().route?.path ?? ''}`,
+    },
+    named('uploads', env.uploadPerMinute ?? 10),
+    named('file', env.filePerMinute ?? 300),
   ];
 }
 
