@@ -13,11 +13,12 @@ import type { AuthedRequest } from '../../auth/session.guard';
  *   account-update  PUT /me and PUT /me/password, per signed-in user              6 / min
  *   create          POST that creates rows / uploads files, per user AND route   30 / min  (THROTTLE_CREATE_PER_MINUTE)
  *   uploads         Tech Docs uploads (M10), per signed-in user                  10 / min  (THROTTLE_UPLOAD_PER_MINUTE)
- *   heavy-read      analytics / statistics / dashboard reads, per user AND route  60 / min  (THROTTLE_HEAVY_PER_MINUTE)
+ *   exports         GET /exports/:entity, per signed-in user (M10b)               5 / min   (THROTTLE_EXPORT_PER_MINUTE)
+ *   heavy-read     analytics / statistics / dashboard reads, per user AND route  60 / min  (THROTTLE_HEAVY_PER_MINUTE)
  *   file            GET attachment file stream, per user; REPLACES `api`        300 / min  (Laravel `throttle:300,1` on the web group)
  * Counters are in memory (single API process, like M0); a second instance needs a shared store (see docs/PARITY.md).
  */
-export type LimiterName = 'login' | 'password-reset' | 'account-update' | 'create' | 'uploads' | 'file' | 'heavy-read';
+export type LimiterName = 'login' | 'password-reset' | 'account-update' | 'create' | 'uploads' | 'file' | 'heavy-read' | 'exports';
 
 export const LIMITERS_KEY = 'limiters';
 /** Opt a handler in to one of the named buckets (`api` is automatic for every non-public route). */
@@ -44,6 +45,7 @@ export function buildThrottlers(env: {
   uploadPerMinute?: number;
   filePerMinute?: number;
   heavyPerMinute?: number;
+  exportPerMinute?: number;
 }): ThrottlerOptions[] {
   const named = (name: LimiterName, limit: number): ThrottlerOptions => ({
     name,
@@ -79,6 +81,7 @@ export function buildThrottlers(env: {
         `${name}|${trackerString}|${ctx.switchToHttp().getRequest<{ route?: { path?: string } }>().route?.path ?? ''}`,
     },
     named('uploads', env.uploadPerMinute ?? 10),
+    named('exports', env.exportPerMinute ?? 5), // Laravel `exports`: per signed-in user
     named('file', env.filePerMinute ?? 300),
   ];
 }

@@ -33,6 +33,12 @@ export const CHART_TYPES: Record<string, [string, string]> = {
   violation: ['Violation', 'Violation against Contractor Workers'],
 };
 
+/** Chart type counts: the whole range and every month (key => count, the six types in their fixed order). */
+export interface TypeCounts {
+  range: Record<string, number>;
+  months: Record<string, Record<string, number>>;
+}
+
 export interface StatisticsFilters {
   area_id?: string | null;
   period?: string | null;
@@ -216,7 +222,12 @@ export class SafetyStatisticsService {
     return (await this.build(user, filters)).report;
   }
 
-  private async build(user: AreaUser, filters: StatisticsFilters): Promise<{ report: Json }> {
+  /** The report plus the per-type chart counts of the whole range and of each month (the export's six type columns, M10b). */
+  async reportWithTypeCounts(user: AreaUser, filters: StatisticsFilters): Promise<{ report: Json; typeCounts: TypeCounts }> {
+    return this.build(user, filters);
+  }
+
+  private async build(user: AreaUser, filters: StatisticsFilters): Promise<{ report: Json; typeCounts: TypeCounts }> {
     const period = filters.period ?? this.clock.period();
     const selected = `${period}-01`;
     const startDate = filters.start_date ?? ''; // empty = no range
@@ -280,6 +291,12 @@ export class SafetyStatisticsService {
     const chartMonths = range ? rows : rows.filter((r) => r.period === period);
     const chartIncidents = chartMonths.flatMap((r) => incidentsBy(r.period as string));
     const counts = this.chartTypeCounts(chartIncidents, types);
+    const typeCounts: TypeCounts = {
+      range: counts,
+      months: Object.fromEntries(
+        chartMonths.map((r) => [r.period as string, this.chartTypeCounts(incidentsBy(r.period as string), types)]),
+      ),
+    };
     const charts = {
       incident_types: Object.keys(CHART_TYPES).map((key) => ({ key, label: CHART_TYPES[key][0], count: counts[key] })),
       monthly: chartMonths.map((r) => ({
@@ -294,7 +311,7 @@ export class SafetyStatisticsService {
     };
 
     if (!range) {
-      return { report: { selected: { ...(rows.find((r) => r.period === period) as Json), ...ytd }, months: rows, charts } };
+      return { report: { selected: { ...(rows.find((r) => r.period === period) as Json), ...ytd }, months: rows, charts }, typeCounts };
     }
     const partial = rows.some((r) => r.partial_month === true);
     const withHours = rows.filter((r) => r.man_hours !== null);
@@ -310,7 +327,7 @@ export class SafetyStatisticsService {
       first,
       last,
     );
-    return { report: { selected: { ...summary, partial_month: partial, ...ytd }, months: rows, charts } };
+    return { report: { selected: { ...summary, partial_month: partial, ...ytd }, months: rows, charts }, typeCounts };
   }
 
   /** `chartTypeCounts`: the six chart types in the fixed order, matched by incident type name (case-insensitive). */

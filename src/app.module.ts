@@ -34,6 +34,7 @@ import { SocialHrModule } from './social-hr/social-hr.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { TbmModule } from './tbm/tbm.module';
 import { TechDocsModule } from './tech-docs/tech-docs.module';
+import { ExportsModule } from './exports/exports.module';
 import { RequestContextInterceptor } from './common/context/request-context.interceptor';
 
 @Module({
@@ -52,6 +53,7 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
           createPerMinute: env.createPerMinute,
           uploadPerMinute: env.uploadPerMinute,
           heavyPerMinute: env.heavyPerMinute,
+          exportPerMinute: env.exports.perMinute,
         }),
     }),
     TerminusModule,
@@ -74,6 +76,7 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
     SocialHrModule,
     DashboardModule,
     TechDocsModule,
+    ExportsModule,
   ],
   controllers: [HealthController],
   providers: [

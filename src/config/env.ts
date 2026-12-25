@@ -29,9 +29,30 @@ export interface AppEnv {
   uploadPerMinute: number;
   /** Heavy reads (analytics, statistics, dashboard) per signed-in user and route (Laravel limiter `heavy-read`, THROTTLE_HEAVY_PER_MINUTE = 60). */
   heavyPerMinute: number;
+  /** Exports (M10b): Laravel `config safety360.exports` plus the Chromium settings of the PDF renderer. */
+  exports: ExportsEnv;
   /** Private file root (STORAGE_ROOT). Same relative layout as Laravel storage/app/private; default `<cwd>/storage/private`. */
   storageRoot: string;
   mail: MailEnv;
+}
+
+export interface ExportsEnv {
+  /** Rows of an xlsx export (EXPORT_MAX_ROWS, Laravel 20,000). */
+  maxRows: number;
+  /** Rows of a PDF export (EXPORT_PDF_MAX_ROWS, Laravel 1,000). */
+  pdfMaxRows: number;
+  /** Exports per signed-in user per minute (Laravel limiter `exports`, THROTTLE_EXPORT_PER_MINUTE = 5). */
+  perMinute: number;
+  /** Seconds the one-export-at-a-time lock of a user lives at most (Laravel lock_seconds = 60). */
+  lockSeconds: number;
+  /** PDF renders at the same time in this process (EXPORT_PDF_CONCURRENCY, default 2). */
+  pdfConcurrency: number;
+  /** Hard time limit of one PDF render in milliseconds (EXPORT_PDF_TIMEOUT_MS, default 30,000). */
+  pdfTimeoutMs: number;
+  /** Chromium / Chrome / Edge binary (CHROMIUM_PATH); unset = the browser Puppeteer downloaded. */
+  chromiumPath: string | undefined;
+  /** CHROMIUM_NO_SANDBOX=true adds --no-sandbox. Only for containers that cannot give Chromium a sandbox; see README. */
+  chromiumNoSandbox: boolean;
 }
 
 /** Laravel MAIL_* names. "log" (default) renders the mail with Nodemailer's JSON transport and logs it; "smtp" sends it. */
@@ -173,6 +194,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     createPerMinute: positiveInt(get('THROTTLE_CREATE_PER_MINUTE'), 30),
     uploadPerMinute: positiveInt(get('THROTTLE_UPLOAD_PER_MINUTE'), 10),
     heavyPerMinute: positiveInt(get('THROTTLE_HEAVY_PER_MINUTE'), 60),
+    exports: {
+      maxRows: positiveInt(get('EXPORT_MAX_ROWS'), 20000),
+      pdfMaxRows: positiveInt(get('EXPORT_PDF_MAX_ROWS'), 1000),
+      perMinute: positiveInt(get('THROTTLE_EXPORT_PER_MINUTE'), 5),
+      lockSeconds: positiveInt(get('EXPORT_LOCK_SECONDS'), 60),
+      pdfConcurrency: positiveInt(get('EXPORT_PDF_CONCURRENCY'), 2),
+      pdfTimeoutMs: positiveInt(get('EXPORT_PDF_TIMEOUT_MS'), 30_000),
+      chromiumPath: get('CHROMIUM_PATH'),
+      chromiumNoSandbox: get('CHROMIUM_NO_SANDBOX') === 'true',
+    },
     storageRoot: resolve(get('STORAGE_ROOT') ?? join(process.cwd(), 'storage', 'private')),
     mail: loadMailEnv(get),
   };
