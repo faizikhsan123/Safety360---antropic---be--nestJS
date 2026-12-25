@@ -1,41 +1,108 @@
-import type { INestApplication } from '@nestjs/common';
+import type { INestApplication, Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
 import { createUserWithPassword } from '../../src/auth/seed';
+import { MailService, type MailMessage } from '../../src/mail/mail.service';
 import { PrismaService } from '../../src/prisma/prisma.service';
 
 export const OWNER_EMAIL = 'owner@example.test';
 export const OWNER_PASSWORD = 'correct-horse-battery-1';
+/** Default password of seeded viewers (Laravel UserFactory::PASSWORD = "Secret123"). */
+export const VIEWER_PASSWORD = 'Secret123';
+
+/** Records mails instead of sending them (the MailService provider is replaced in tests). */
+export class FakeMail {
+  sent: MailMessage[] = [];
+  failWith: Error | null = null;
+  send(message: MailMessage): Promise<void> {
+    if (this.failWith) return Promise.reject(this.failWith);
+    this.sent.push(message);
+    return Promise.resolve();
+  }
+}
 
 export interface TestContext {
   app: INestApplication;
   prisma: PrismaService;
+  mail: FakeMail;
 }
 
-export async function createTestApp(): Promise<TestContext> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+/** `controllers`: extra throw-away controllers for a spec (they sit behind the same global guards as real ones). */
+export async function createTestApp(options: { controllers?: Type[] } = {}): Promise<TestContext> {
+  const mail = new FakeMail();
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule], controllers: options.controllers ?? [] })
+    .overrideProvider(MailService)
+    .useValue(mail)
+    .compile();
   const app = moduleRef.createNestApplication();
   configureApp(app);
   await app.init();
-  return { app, prisma: app.get(PrismaService) };
+  return { app, prisma: app.get(PrismaService), mail };
 }
 
-/** Empties the auth + throttle tables of the throwaway test DB (never other tables). */
+/** Empties the auth, user-area and throttle tables of the throwaway test DB (never other tables). */
 export async function resetAuthState(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe(
-    'TRUNCATE auth_session, auth_account, auth_user, auth_verification, nest_rate_limits RESTART IDENTITY CASCADE',
+    'TRUNCATE auth_session, auth_account, auth_user, auth_verification, nest_rate_limits, user_areas, password_reset_tokens RESTART IDENTITY CASCADE',
   );
 }
 
-export async function seedOwner(prisma: PrismaService, overrides: Partial<{ email: string; password: string }> = {}) {
+export const TEST_AREA_CODES = ['T-GAS', 'T-IC'];
+
+/** Two areas used by the tests; removed by `dropTestAreas`. Returns their ids. */
+export async function seedTestAreas(prisma: PrismaService): Promise<{ gas: number; ic: number }> {
+  await dropTestAreas(prisma);
+  await prisma.areas.createMany({
+    data: [
+      { code: 'T-IC', name: 'I&C test' },
+      { code: 'T-GAS', name: 'Gas test' },
+    ],
+  });
+  const rows = await prisma.areas.findMany({ where: { code: { in: TEST_AREA_CODES } } });
+  const id = (code: string) => Number(rows.find((r) => r.code === code)!.id);
+  return { gas: id('T-GAS'), ic: id('T-IC') };
+}
+
+export async function dropTestAreas(prisma: PrismaService): Promise<void> {
+  await prisma.areas.deleteMany({ where: { code: { in: TEST_AREA_CODES } } });
+}
+
+export async function seedOwner(prisma: PrismaService, overrides: Partial<{ email: string; password: string; name: string }> = {}) {
   return createUserWithPassword(prisma, {
     email: overrides.email ?? OWNER_EMAIL,
-    name: 'Test Owner',
+    name: overrides.name ?? 'Test Owner',
     password: overrides.password ?? OWNER_PASSWORD,
     role: 'owner',
   });
+}
+
+export async function seedViewer(
+  prisma: PrismaService,
+  overrides: Partial<{
+    email: string;
+    password: string;
+    name: string;
+    areaIds: number[];
+    isActive: boolean;
+    mustChangePassword: boolean;
+  }> = {},
+) {
+  return createUserWithPassword(prisma, {
+    email: overrides.email ?? 'viewer@example.test',
+    name: overrides.name ?? 'Test Viewer',
+    password: overrides.password ?? VIEWER_PASSWORD,
+    role: 'viewer',
+    areaIds: overrides.areaIds ?? [],
+    isActive: overrides.isActive,
+    mustChangePassword: overrides.mustChangePassword,
+  });
+}
+
+/** Simulates time passing for the Postgres-backed throttles (Laravel `$this->travel(n)->seconds()`). */
+export async function travel(prisma: PrismaService, seconds: number): Promise<void> {
+  await prisma.$executeRaw`UPDATE nest_rate_limits SET "expires_at" = "expires_at" - make_interval(secs => ${seconds})`;
 }
 
 /** A browser-like client: keeps cookies and, like axios, echoes the XSRF-TOKEN cookie in X-XSRF-TOKEN. */
@@ -43,24 +110,71 @@ export class Browser {
   readonly agent: ReturnType<typeof request.agent>;
   xsrf: string | null = null;
 
-  constructor(app: INestApplication) {
+  /** Client IP seen by the API (needs TRUST_PROXY=true in the app env: withEnv({ TRUST_PROXY: "true" })). */
+  constructor(
+    app: INestApplication,
+    private ip?: string,
+  ) {
     this.agent = request.agent(app.getHttpServer());
   }
 
+  from(ip: string): this {
+    this.ip = ip;
+    return this;
+  }
+
+  /** Asserts nothing: keep the cookie jar, refresh the CSRF token. */
   async csrfCookie() {
-    const res = await this.agent.get('/sanctum/csrf-cookie');
+    const req = this.agent.get('/sanctum/csrf-cookie');
+    if (this.ip) req.set('X-Forwarded-For', this.ip);
+    return this.captureXsrf(await req);
+  }
+
+  /** Like axios reading the cookie: the newest XSRF-TOKEN a response set is the one echoed from now on. */
+  private captureXsrf(res: request.Response): request.Response {
     const raw = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((c) => c.startsWith('XSRF-TOKEN='));
-    this.xsrf = raw ? decodeURIComponent(raw.split(';')[0].slice('XSRF-TOKEN='.length)) : null;
+    if (raw) this.xsrf = decodeURIComponent(raw.split(';')[0].slice('XSRF-TOKEN='.length));
     return res;
   }
 
-  post(url: string, body?: object, withCsrf = true) {
-    const req = this.agent.post(url).set('Accept', 'application/json');
+  private prepare(req: request.Test, withCsrf: boolean): request.Test {
+    req.set('Accept', 'application/json');
+    if (this.ip) req.set('X-Forwarded-For', this.ip);
     if (withCsrf && this.xsrf) req.set('X-XSRF-TOKEN', this.xsrf);
-    return req.send(body ?? {});
+    return req;
+  }
+
+  post(url: string, body?: object, withCsrf = true) {
+    return this.prepare(this.agent.post(url), withCsrf).send(body ?? {});
+  }
+
+  put(url: string, body?: object, withCsrf = true) {
+    return this.prepare(this.agent.put(url), withCsrf).send(body ?? {});
+  }
+
+  delete(url: string, withCsrf = true) {
+    return this.prepare(this.agent.delete(url), withCsrf);
   }
 
   get(url: string) {
-    return this.agent.get(url).set('Accept', 'application/json');
+    return this.prepare(this.agent.get(url), false);
   }
+
+  /** Full sign-in (csrf-cookie + login). Fails the test when the credentials are refused. */
+  async login(email: string, password: string): Promise<request.Response> {
+    await this.csrfCookie();
+    return this.captureXsrf(await this.post('/login', { email, password }).expect(200));
+  }
+}
+
+/** Sets env vars for one spec file (they are read when the app module is created); returns the restore function. */
+export function withEnv(vars: Record<string, string>): () => void {
+  const before = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  return () => {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  };
 }
