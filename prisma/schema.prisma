@@ -1,0 +1,1715 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+  moduleFormat    = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model activity_categories {
+  id                                          BigInt            @id @default(autoincrement())
+  name                                        String            @db.VarChar(255)
+  created_by                                  BigInt?
+  updated_by                                  BigInt?
+  deletion_reason                             String?
+  created_at                                  DateTime?         @db.Timestamp(0)
+  updated_at                                  DateTime?         @db.Timestamp(0)
+  deleted_at                                  DateTime?         @db.Timestamp(0)
+  users_activity_categories_created_byTousers users?            @relation("activity_categories_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "activity_categories_created_by_foreign")
+  users_activity_categories_updated_byTousers users?            @relation("activity_categories_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "activity_categories_updated_by_foreign")
+  tech_activities                             tech_activities[]
+}
+
+model activity_log {
+  id                BigInt    @id @default(autoincrement())
+  log_name          String?   @db.VarChar(255)
+  description       String
+  subject_type      String?   @db.VarChar(255)
+  subject_id        BigInt?
+  event             String?   @db.VarChar(255)
+  causer_type       String?   @db.VarChar(255)
+  causer_id         BigInt?
+  attribute_changes Json?     @db.Json
+  properties        Json?     @db.Json
+  created_at        DateTime? @db.Timestamp(0)
+  updated_at        DateTime? @db.Timestamp(0)
+
+  @@index([created_at], map: "activity_log_created_at_index")
+  @@index([log_name], map: "activity_log_log_name_index")
+  @@index([causer_type, causer_id], map: "causer")
+  @@index([subject_type, subject_id], map: "subject")
+}
+
+model app_settings {
+  id                                   BigInt    @id @default(autoincrement())
+  key                                  String    @unique(map: "app_settings_key_unique") @db.VarChar(100)
+  value                                Json?
+  created_by                           BigInt?
+  updated_by                           BigInt?
+  deletion_reason                      String?
+  created_at                           DateTime? @db.Timestamp(0)
+  updated_at                           DateTime? @db.Timestamp(0)
+  deleted_at                           DateTime? @db.Timestamp(0)
+  users_app_settings_created_byTousers users?    @relation("app_settings_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "app_settings_created_by_foreign")
+  users_app_settings_updated_byTousers users?    @relation("app_settings_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "app_settings_updated_by_foreign")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model areas {
+  id                            BigInt                         @id @default(autoincrement())
+  code                          String                         @db.VarChar(30)
+  name                          String                         @db.VarChar(255)
+  is_active                     Boolean                        @default(true)
+  created_by                    BigInt?
+  updated_by                    BigInt?
+  deletion_reason               String?
+  created_at                    DateTime?                      @db.Timestamp(0)
+  updated_at                    DateTime?                      @db.Timestamp(0)
+  deleted_at                    DateTime?                      @db.Timestamp(0)
+  users_areas_created_byTousers users?                         @relation("areas_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "areas_created_by_foreign")
+  users_areas_updated_byTousers users?                         @relation("areas_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "areas_updated_by_foreign")
+  checklist_templates           checklist_templates?
+  contracts                     contracts[]
+  equipment                     equipment[]
+  incidents                     incidents[]
+  inspections                   inspections[]
+  manpower_plans                manpower_plans[]
+  ppe_inspections               ppe_inspections[]
+  ppe_issues                    ppe_issues[]
+  ppe_observations              ppe_observations[]
+  ppe_receipts                  ppe_receipts[]
+  safety_stats                  safety_stats[]
+  sap_entries                   sap_entries[]
+  shared_equipment              shared_equipment[]
+  shared_equipment_checks       shared_equipment_checks[]
+  shared_equipment_submissions  shared_equipment_submissions[]
+  tbm_sessions                  tbm_sessions[]
+  tech_activities               tech_activities[]
+  tech_doc_files                tech_doc_files[]
+  tech_doc_folders              tech_doc_folders[]
+  tool_inspections              tool_inspections[]
+  tool_issues                   tool_issues[]
+  tool_receipts                 tool_receipts[]
+  user_areas                    user_areas[]
+  workers                       workers[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model attachments {
+  id                                  BigInt    @id @default(autoincrement())
+  attachable_type                     String    @db.VarChar(255)
+  attachable_id                       BigInt
+  disk                                String    @default("local") @db.VarChar(30)
+  path                                String    @db.VarChar(500)
+  file_name                           String    @db.VarChar(255)
+  mime                                String    @db.VarChar(100)
+  size                                BigInt
+  caption                             String?   @db.VarChar(255)
+  include_in_report                   Boolean   @default(true)
+  kind                                String    @db.VarChar(255)
+  created_by                          BigInt?
+  updated_by                          BigInt?
+  deletion_reason                     String?
+  created_at                          DateTime? @db.Timestamp(0)
+  updated_at                          DateTime? @db.Timestamp(0)
+  deleted_at                          DateTime? @db.Timestamp(0)
+  users_attachments_created_byTousers users?    @relation("attachments_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "attachments_created_by_foreign")
+  users_attachments_updated_byTousers users?    @relation("attachments_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "attachments_updated_by_foreign")
+
+  @@index([attachable_type, attachable_id], map: "attachments_attachable_type_attachable_id_index")
+}
+
+model auth_account {
+  id                    Int       @id @default(autoincrement())
+  accountId             String    @db.VarChar(255)
+  providerId            String    @db.VarChar(64)
+  userId                Int
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(6)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(6)
+  scope                 String?
+  password              String?   @db.VarChar(255)
+  createdAt             DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @db.Timestamptz(6)
+  auth_user             auth_user @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId], map: "auth_account_user_id_idx")
+}
+
+model auth_session {
+  id             Int       @id @default(autoincrement())
+  expiresAt      DateTime  @db.Timestamptz(6)
+  token          String    @unique @db.VarChar(255)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @db.Timestamptz(6)
+  ipAddress      String?   @db.VarChar(64)
+  userAgent      String?
+  userId         Int
+  impersonatedBy String?
+  auth_user      auth_user @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId], map: "auth_session_user_id_idx")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model auth_user {
+  id                 Int            @id @default(autoincrement())
+  name               String         @db.VarChar(255)
+  email              String         @db.VarChar(255)
+  emailVerified      Boolean        @default(false)
+  image              String?
+  createdAt          DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime       @default(now()) @db.Timestamptz(6)
+  role               String?        @db.VarChar(32)
+  banned             Boolean?       @default(false)
+  banReason          String?
+  banExpires         DateTime?      @db.Timestamptz(6)
+  isActive           Boolean        @default(true)
+  mustChangePassword Boolean        @default(false)
+  lastLoginAt        DateTime?      @db.Timestamptz(6)
+  auth_account       auth_account[]
+  auth_session       auth_session[]
+}
+
+model auth_verification {
+  id         Int      @id @default(autoincrement())
+  identifier String   @db.VarChar(255)
+  value      String
+  expiresAt  DateTime @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([identifier])
+}
+
+model cache {
+  key        String @id @db.VarChar(255)
+  value      String
+  expiration Int
+
+  @@index([expiration], map: "cache_expiration_index")
+}
+
+model cache_locks {
+  key        String @id @db.VarChar(255)
+  owner      String @db.VarChar(255)
+  expiration Int
+
+  @@index([expiration], map: "cache_locks_expiration_index")
+}
+
+model checklist_items {
+  id                                      BigInt               @id @default(autoincrement())
+  checklist_template_id                   BigInt
+  group_name                              String               @db.VarChar(100)
+  text                                    String               @db.VarChar(500)
+  sort_order                              Int                  @db.SmallInt
+  note_required_on_no                     Boolean              @default(true)
+  created_by                              BigInt?
+  updated_by                              BigInt?
+  deletion_reason                         String?
+  created_at                              DateTime?            @db.Timestamp(0)
+  updated_at                              DateTime?            @db.Timestamp(0)
+  deleted_at                              DateTime?            @db.Timestamp(0)
+  checklist_templates                     checklist_templates  @relation(fields: [checklist_template_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "checklist_items_checklist_template_id_foreign")
+  users_checklist_items_created_byTousers users?               @relation("checklist_items_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "checklist_items_created_by_foreign")
+  users_checklist_items_updated_byTousers users?               @relation("checklist_items_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "checklist_items_updated_by_foreign")
+  inspection_answers                      inspection_answers[]
+
+  @@index([checklist_template_id, sort_order], map: "checklist_items_checklist_template_id_sort_order_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model checklist_templates {
+  id                                          BigInt            @id @default(autoincrement())
+  name                                        String            @db.VarChar(255)
+  version                                     Int
+  status                                      String            @default("Draft") @db.VarChar(255)
+  published_at                                DateTime?         @db.Timestamp(0)
+  area_id                                     BigInt            @unique(map: "checklist_templates_one_draft", where: raw("(((status)::text = 'Draft'::text) AND (deleted_at IS NULL))"))
+  created_by                                  BigInt?
+  updated_by                                  BigInt?
+  deletion_reason                             String?
+  created_at                                  DateTime?         @db.Timestamp(0)
+  updated_at                                  DateTime?         @db.Timestamp(0)
+  deleted_at                                  DateTime?         @db.Timestamp(0)
+  checklist_items                             checklist_items[]
+  areas                                       areas             @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "checklist_templates_area_id_foreign")
+  users_checklist_templates_created_byTousers users?            @relation("checklist_templates_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "checklist_templates_created_by_foreign")
+  users_checklist_templates_updated_byTousers users?            @relation("checklist_templates_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "checklist_templates_updated_by_foreign")
+  inspections                                 inspections[]
+
+  @@unique([area_id, version], map: "checklist_templates_area_id_version_unique")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model contracts {
+  id                                BigInt           @id @default(autoincrement())
+  number                            String           @db.VarChar(255)
+  description                       String           @db.VarChar(255)
+  client                            String           @db.VarChar(255)
+  owner_department                  String           @db.VarChar(255)
+  crp                               String?          @db.VarChar(255)
+  pjo_name                          String?          @db.VarChar(255)
+  contractor_number                 String?          @db.VarChar(255)
+  iujp_number                       String?          @db.VarChar(255)
+  work_section                      String?          @db.VarChar(255)
+  sap_department                    String?          @db.VarChar(255)
+  is_iujp_holder                    Boolean          @default(false)
+  start_date                        DateTime         @db.Date
+  end_date                          DateTime         @db.Date
+  manpower_plan                     Int              @default(0)
+  scope_of_work                     String?
+  area_id                           BigInt
+  created_by                        BigInt?
+  updated_by                        BigInt?
+  deletion_reason                   String?
+  created_at                        DateTime?        @db.Timestamp(0)
+  updated_at                        DateTime?        @db.Timestamp(0)
+  deleted_at                        DateTime?        @db.Timestamp(0)
+  areas                             areas            @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "contracts_area_id_foreign")
+  users_contracts_created_byTousers users?           @relation("contracts_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "contracts_created_by_foreign")
+  users_contracts_updated_byTousers users?           @relation("contracts_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "contracts_updated_by_foreign")
+  manpower_plans                    manpower_plans[]
+  sap_entries                       sap_entries[]
+}
+
+model document_counters {
+  id          BigInt    @id @default(autoincrement())
+  prefix      String    @db.VarChar(10)
+  year        Int       @db.SmallInt
+  last_number Int       @default(0)
+  created_at  DateTime? @db.Timestamp(0)
+  updated_at  DateTime? @db.Timestamp(0)
+
+  @@unique([prefix, year], map: "document_counters_prefix_year_unique")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model equipment {
+  id                                BigInt                    @id @default(autoincrement())
+  tag                               String                    @db.VarChar(50)
+  component_name                    String                    @db.VarChar(255)
+  service_description               String?                   @db.VarChar(255)
+  location                          String                    @db.VarChar(255)
+  status                            String                    @default("Active") @db.VarChar(255)
+  area_id                           BigInt
+  instrument_type_id                BigInt
+  plant_area_id                     BigInt
+  created_by                        BigInt?
+  updated_by                        BigInt?
+  deletion_reason                   String?
+  created_at                        DateTime?                 @db.Timestamp(0)
+  updated_at                        DateTime?                 @db.Timestamp(0)
+  deleted_at                        DateTime?                 @db.Timestamp(0)
+  areas                             areas                     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "equipment_area_id_foreign")
+  users_equipment_created_byTousers users?                    @relation("equipment_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "equipment_created_by_foreign")
+  instrument_types                  instrument_types          @relation(fields: [instrument_type_id], references: [id], onUpdate: NoAction, map: "equipment_instrument_type_id_foreign")
+  plant_areas                       plant_areas               @relation(fields: [plant_area_id], references: [id], onUpdate: NoAction, map: "equipment_plant_area_id_foreign")
+  users_equipment_updated_byTousers users?                    @relation("equipment_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "equipment_updated_by_foreign")
+  inspection_equipment              inspection_equipment[]
+  tech_activity_equipment           tech_activity_equipment[]
+
+  @@index([area_id, status], map: "equipment_area_id_status_index")
+}
+
+model failed_jobs {
+  id         BigInt   @id @default(autoincrement())
+  uuid       String   @unique(map: "failed_jobs_uuid_unique") @db.VarChar(255)
+  connection String
+  queue      String
+  payload    String
+  exception  String
+  failed_at  DateTime @default(now()) @db.Timestamp(0)
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model incident_types {
+  id                                     BigInt      @id @default(autoincrement())
+  name                                   String      @db.VarChar(255)
+  counts_as_accident                     Boolean     @default(false)
+  requires_description                   Boolean     @default(false)
+  sort_order                             Int         @default(0)
+  created_by                             BigInt?
+  updated_by                             BigInt?
+  deletion_reason                        String?
+  created_at                             DateTime?   @db.Timestamp(0)
+  updated_at                             DateTime?   @db.Timestamp(0)
+  deleted_at                             DateTime?   @db.Timestamp(0)
+  users_incident_types_created_byTousers users?      @relation("incident_types_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "incident_types_created_by_foreign")
+  users_incident_types_updated_byTousers users?      @relation("incident_types_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "incident_types_updated_by_foreign")
+  incidents                              incidents[]
+}
+
+model incident_workers {
+  incident_id BigInt
+  worker_id   BigInt
+  incidents   incidents @relation(fields: [incident_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "incident_workers_incident_id_foreign")
+  workers     workers   @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "incident_workers_worker_id_foreign")
+
+  @@id([incident_id, worker_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model incidents {
+  id                                BigInt             @id @default(autoincrement())
+  number                            String             @unique(map: "incidents_number_unique") @db.VarChar(24)
+  date                              DateTime           @db.Date
+  time                              DateTime           @db.Time(0)
+  area_id                           BigInt
+  incident_type_id                  BigInt
+  type_other                        String?            @db.VarChar(255)
+  severity                          String             @db.VarChar(255)
+  location                          String             @db.VarChar(255)
+  description                       String
+  immediate_action                  String
+  lost_workdays                     Int                @default(0)
+  status                            String             @default("Reported") @db.VarChar(255)
+  root_cause                        String?
+  corrective_action                 String?
+  deletion_reason                   String?
+  created_by                        BigInt?
+  updated_by                        BigInt?
+  created_at                        DateTime?          @db.Timestamp(0)
+  updated_at                        DateTime?          @db.Timestamp(0)
+  deleted_at                        DateTime?          @db.Timestamp(0)
+  plant_area_id                     BigInt?
+  incident_workers                  incident_workers[]
+  areas                             areas              @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "incidents_area_id_foreign")
+  users_incidents_created_byTousers users?             @relation("incidents_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "incidents_created_by_foreign")
+  incident_types                    incident_types     @relation(fields: [incident_type_id], references: [id], onUpdate: NoAction, map: "incidents_incident_type_id_foreign")
+  plant_areas                       plant_areas?       @relation(fields: [plant_area_id], references: [id], onUpdate: NoAction, map: "incidents_plant_area_id_foreign")
+  users_incidents_updated_byTousers users?             @relation("incidents_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "incidents_updated_by_foreign")
+
+  @@index([area_id, date], map: "incidents_area_id_date_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model inspection_answers {
+  id                                         BigInt          @id @default(autoincrement())
+  inspection_id                              BigInt
+  checklist_item_id                          BigInt
+  answer                                     String?         @db.VarChar(255)
+  note                                       String?
+  version                                    Int             @default(0)
+  created_by                                 BigInt?
+  updated_by                                 BigInt?
+  created_at                                 DateTime?       @db.Timestamp(0)
+  updated_at                                 DateTime?       @db.Timestamp(0)
+  deleted_at                                 DateTime?       @db.Timestamp(0)
+  checklist_items                            checklist_items @relation(fields: [checklist_item_id], references: [id], onUpdate: NoAction, map: "inspection_answers_checklist_item_id_foreign")
+  users_inspection_answers_created_byTousers users?          @relation("inspection_answers_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "inspection_answers_created_by_foreign")
+  inspections                                inspections     @relation(fields: [inspection_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "inspection_answers_inspection_id_foreign")
+  users_inspection_answers_updated_byTousers users?          @relation("inspection_answers_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "inspection_answers_updated_by_foreign")
+
+  @@unique([inspection_id, checklist_item_id], map: "inspection_answers_inspection_id_checklist_item_id_unique")
+}
+
+model inspection_equipment {
+  inspection_id BigInt
+  equipment_id  BigInt
+  tag           String      @db.VarChar(255)
+  equipment     equipment   @relation(fields: [equipment_id], references: [id], onUpdate: NoAction, map: "inspection_equipment_equipment_id_foreign")
+  inspections   inspections @relation(fields: [inspection_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "inspection_equipment_inspection_id_foreign")
+
+  @@id([inspection_id, equipment_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model inspections {
+  id                                       BigInt                 @id @default(autoincrement())
+  number                                   String?                @unique(map: "inspections_number_unique") @db.VarChar(255)
+  date                                     DateTime               @db.Date
+  area_id                                  BigInt
+  location                                 String?                @db.VarChar(255)
+  job_description                          String?
+  worker_count                             Int?
+  inspector_id                             BigInt?
+  inspector_name                           String?                @db.VarChar(255)
+  checklist_template_id                    BigInt
+  template_version                         Int
+  status                                   String                 @default("Draft") @db.VarChar(255)
+  acknowledged_by                          BigInt?
+  acknowledger_name                        String?                @db.VarChar(255)
+  acknowledged_at                          DateTime?              @db.Timestamptz(0)
+  wizard_step                              Int                    @default(1) @db.SmallInt
+  version                                  Int                    @default(0)
+  deletion_reason                          String?
+  created_by                               BigInt?
+  updated_by                               BigInt?
+  created_at                               DateTime?              @db.Timestamp(0)
+  updated_at                               DateTime?              @db.Timestamp(0)
+  deleted_at                               DateTime?              @db.Timestamp(0)
+  plant_area_id                            BigInt?
+  inspection_answers                       inspection_answers[]
+  inspection_equipment                     inspection_equipment[]
+  users_inspections_acknowledged_byTousers users?                 @relation("inspections_acknowledged_byTousers", fields: [acknowledged_by], references: [id], onUpdate: NoAction, map: "inspections_acknowledged_by_foreign")
+  areas                                    areas                  @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "inspections_area_id_foreign")
+  checklist_templates                      checklist_templates    @relation(fields: [checklist_template_id], references: [id], onUpdate: NoAction, map: "inspections_checklist_template_id_foreign")
+  users_inspections_created_byTousers      users?                 @relation("inspections_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "inspections_created_by_foreign")
+  users_inspections_inspector_idTousers    users?                 @relation("inspections_inspector_idTousers", fields: [inspector_id], references: [id], onUpdate: NoAction, map: "inspections_inspector_id_foreign")
+  plant_areas                              plant_areas?           @relation(fields: [plant_area_id], references: [id], onUpdate: NoAction, map: "inspections_plant_area_id_foreign")
+  users_inspections_updated_byTousers      users?                 @relation("inspections_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "inspections_updated_by_foreign")
+  tech_activities                          tech_activities[]
+
+  @@index([area_id, date], map: "inspections_area_id_date_index")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model instrument_types {
+  id                                       BigInt      @id @default(autoincrement())
+  name                                     String      @db.VarChar(255)
+  created_by                               BigInt?
+  updated_by                               BigInt?
+  deletion_reason                          String?
+  created_at                               DateTime?   @db.Timestamp(0)
+  updated_at                               DateTime?   @db.Timestamp(0)
+  deleted_at                               DateTime?   @db.Timestamp(0)
+  equipment                                equipment[]
+  users_instrument_types_created_byTousers users?      @relation("instrument_types_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "instrument_types_created_by_foreign")
+  users_instrument_types_updated_byTousers users?      @relation("instrument_types_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "instrument_types_updated_by_foreign")
+}
+
+model job_batches {
+  id             String  @id @db.VarChar(255)
+  name           String  @db.VarChar(255)
+  total_jobs     Int
+  pending_jobs   Int
+  failed_jobs    Int
+  failed_job_ids String
+  options        String?
+  cancelled_at   Int?
+  created_at     Int
+  finished_at    Int?
+}
+
+model jobs {
+  id           BigInt @id @default(autoincrement())
+  queue        String @db.VarChar(255)
+  payload      String
+  attempts     Int    @db.SmallInt
+  reserved_at  Int?
+  available_at Int
+  created_at   Int
+
+  @@index([queue], map: "jobs_queue_index")
+}
+
+model manpower_plans {
+  id                                     BigInt    @id @default(autoincrement())
+  contract_id                            BigInt
+  area_id                                BigInt
+  period                                 String    @db.VarChar(7)
+  management_level                       Int       @default(0)
+  skilled_labor                          Int       @default(0)
+  helper                                 Int       @default(0)
+  created_by                             BigInt?
+  updated_by                             BigInt?
+  created_at                             DateTime? @db.Timestamp(0)
+  updated_at                             DateTime? @db.Timestamp(0)
+  deleted_at                             DateTime? @db.Timestamp(0)
+  areas                                  areas     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "manpower_plans_area_id_foreign")
+  contracts                              contracts @relation(fields: [contract_id], references: [id], onUpdate: NoAction, map: "manpower_plans_contract_id_foreign")
+  users_manpower_plans_created_byTousers users?    @relation("manpower_plans_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "manpower_plans_created_by_foreign")
+  users_manpower_plans_updated_byTousers users?    @relation("manpower_plans_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "manpower_plans_updated_by_foreign")
+
+  @@unique([contract_id, period], map: "manpower_plans_contract_period_unique", where: raw("(deleted_at IS NULL)"))
+}
+
+model migrations {
+  id        Int    @id @default(autoincrement())
+  migration String @db.VarChar(255)
+  batch     Int
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model mo_ptw {
+  id                             BigInt    @id @default(autoincrement())
+  area_id                        BigInt
+  equipment_id                   BigInt
+  tech_activity_id               BigInt?
+  mo_type                        String    @db.VarChar(255)
+  mo_number                      String?   @db.VarChar(12)
+  ptw_number                     String?   @db.VarChar(100)
+  description                    String
+  mo_date                        DateTime  @db.Date
+  valid_from                     DateTime  @db.Date
+  valid_to                       DateTime  @db.Date
+  status                         String    @default("Open") @db.VarChar(255)
+  ptw_closed                     Boolean   @default(false)
+  ptw_closed_date                DateTime? @db.Date
+  note                           String?
+  created_by                     BigInt?
+  updated_by                     BigInt?
+  deletion_reason                String?
+  created_at                     DateTime? @db.Timestamp(0)
+  updated_at                     DateTime? @db.Timestamp(0)
+  deleted_at                     DateTime? @db.Timestamp(0)
+  users_mo_ptw_created_byTousers users?    @relation("mo_ptw_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "mo_ptw_created_by_foreign")
+  users_mo_ptw_updated_byTousers users?    @relation("mo_ptw_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "mo_ptw_updated_by_foreign")
+
+  @@index([area_id, mo_date], map: "mo_ptw_area_id_mo_date_index")
+  @@index([ptw_closed, valid_to], map: "mo_ptw_ptw_closed_valid_to_index")
+}
+
+model model_has_permissions {
+  permission_id BigInt
+  model_type    String      @db.VarChar(255)
+  model_id      BigInt
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "model_has_permissions_permission_id_foreign")
+
+  @@id([permission_id, model_id, model_type])
+  @@index([model_id, model_type], map: "model_has_permissions_model_id_model_type_index")
+}
+
+model model_has_roles {
+  role_id    BigInt
+  model_type String @db.VarChar(255)
+  model_id   BigInt
+  roles      roles  @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "model_has_roles_role_id_foreign")
+
+  @@id([role_id, model_id, model_type])
+  @@index([model_id, model_type], map: "model_has_roles_model_id_model_type_index")
+}
+
+model nest_rate_limits {
+  key        String   @id @db.VarChar(255)
+  hits       Int      @default(0)
+  expires_at DateTime @db.Timestamptz(6)
+
+  @@index([expires_at])
+}
+
+model password_reset_tokens {
+  email      String    @id @db.VarChar(255)
+  token      String    @db.VarChar(255)
+  created_at DateTime? @db.Timestamp(0)
+}
+
+model permissions {
+  id                    BigInt                  @id @default(autoincrement())
+  name                  String                  @db.VarChar(255)
+  guard_name            String                  @db.VarChar(255)
+  created_at            DateTime?               @db.Timestamp(0)
+  updated_at            DateTime?               @db.Timestamp(0)
+  model_has_permissions model_has_permissions[]
+  role_has_permissions  role_has_permissions[]
+
+  @@unique([name, guard_name], map: "permissions_name_guard_name_unique")
+}
+
+model personal_access_tokens {
+  id             BigInt    @id @default(autoincrement())
+  tokenable_type String    @db.VarChar(255)
+  tokenable_id   BigInt
+  name           String
+  token          String    @unique(map: "personal_access_tokens_token_unique") @db.VarChar(64)
+  abilities      String?
+  last_used_at   DateTime? @db.Timestamp(0)
+  expires_at     DateTime? @db.Timestamp(0)
+  created_at     DateTime? @db.Timestamp(0)
+  updated_at     DateTime? @db.Timestamp(0)
+
+  @@index([expires_at], map: "personal_access_tokens_expires_at_index")
+  @@index([tokenable_type, tokenable_id], map: "personal_access_tokens_tokenable_type_tokenable_id_index")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model plant_areas {
+  id                                  BigInt             @id @default(autoincrement())
+  name                                String             @db.VarChar(255)
+  description                         String?
+  sort_order                          Int                @default(0)
+  created_by                          BigInt?
+  updated_by                          BigInt?
+  deletion_reason                     String?
+  created_at                          DateTime?          @db.Timestamp(0)
+  updated_at                          DateTime?          @db.Timestamp(0)
+  deleted_at                          DateTime?          @db.Timestamp(0)
+  equipment                           equipment[]
+  incidents                           incidents[]
+  inspections                         inspections[]
+  users_plant_areas_created_byTousers users?             @relation("plant_areas_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "plant_areas_created_by_foreign")
+  users_plant_areas_updated_byTousers users?             @relation("plant_areas_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "plant_areas_updated_by_foreign")
+  ppe_observations                    ppe_observations[]
+  tech_activities                     tech_activities[]
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model positions {
+  id                                BigInt                  @id @default(autoincrement())
+  name                              String                  @db.VarChar(255)
+  stat_group                        String                  @db.VarChar(30)
+  tna_group                         String                  @db.VarChar(30)
+  shr_group                         String                  @db.VarChar(30)
+  created_by                        BigInt?
+  updated_by                        BigInt?
+  deletion_reason                   String?
+  created_at                        DateTime?               @db.Timestamp(0)
+  updated_at                        DateTime?               @db.Timestamp(0)
+  deleted_at                        DateTime?               @db.Timestamp(0)
+  users_positions_created_byTousers users?                  @relation("positions_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "positions_created_by_foreign")
+  users_positions_updated_byTousers users?                  @relation("positions_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "positions_updated_by_foreign")
+  training_requirements             training_requirements[]
+  workers                           workers[]
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model ppe_categories {
+  id                                     BigInt      @id @default(autoincrement())
+  name                                   String      @db.VarChar(255)
+  sort_order                             Int         @default(0)
+  created_by                             BigInt?
+  updated_by                             BigInt?
+  deletion_reason                        String?
+  created_at                             DateTime?   @db.Timestamp(0)
+  updated_at                             DateTime?   @db.Timestamp(0)
+  deleted_at                             DateTime?   @db.Timestamp(0)
+  users_ppe_categories_created_byTousers users?      @relation("ppe_categories_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_categories_created_by_foreign")
+  users_ppe_categories_updated_byTousers users?      @relation("ppe_categories_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_categories_updated_by_foreign")
+  ppe_items                              ppe_items[]
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model ppe_check_types {
+  id                                      BigInt                   @id @default(autoincrement())
+  name                                    String                   @db.VarChar(255)
+  created_by                              BigInt?
+  updated_by                              BigInt?
+  deletion_reason                         String?
+  created_at                              DateTime?                @db.Timestamp(0)
+  updated_at                              DateTime?                @db.Timestamp(0)
+  deleted_at                              DateTime?                @db.Timestamp(0)
+  users_ppe_check_types_created_byTousers users?                   @relation("ppe_check_types_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_check_types_created_by_foreign")
+  users_ppe_check_types_updated_byTousers users?                   @relation("ppe_check_types_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_check_types_updated_by_foreign")
+  ppe_criteria                            ppe_criteria[]
+  ppe_inspection_results                  ppe_inspection_results[]
+  ppe_items                               ppe_items[]
+}
+
+model ppe_criteria {
+  id                                   BigInt                   @id @default(autoincrement())
+  ppe_check_type_id                    BigInt
+  text                                 String                   @db.VarChar(500)
+  sort_order                           Int                      @default(0) @db.SmallInt
+  created_by                           BigInt?
+  updated_by                           BigInt?
+  deletion_reason                      String?
+  created_at                           DateTime?                @db.Timestamp(0)
+  updated_at                           DateTime?                @db.Timestamp(0)
+  deleted_at                           DateTime?                @db.Timestamp(0)
+  users_ppe_criteria_created_byTousers users?                   @relation("ppe_criteria_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_criteria_created_by_foreign")
+  ppe_check_types                      ppe_check_types          @relation(fields: [ppe_check_type_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "ppe_criteria_ppe_check_type_id_foreign")
+  users_ppe_criteria_updated_byTousers users?                   @relation("ppe_criteria_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_criteria_updated_by_foreign")
+  ppe_inspection_results               ppe_inspection_results[]
+
+  @@index([ppe_check_type_id, sort_order], map: "ppe_criteria_ppe_check_type_id_sort_order_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ppe_inspection_results {
+  id                                             BigInt          @id @default(autoincrement())
+  ppe_inspection_id                              BigInt
+  ppe_check_type_id                              BigInt
+  ppe_criterion_id                               BigInt
+  worker_id                                      BigInt
+  type_name                                      String          @db.VarChar(255)
+  criterion_text                                 String          @db.VarChar(500)
+  sort_order                                     Int
+  result                                         String?         @db.VarChar(255)
+  version                                        Int             @default(0)
+  note                                           String?
+  created_at                                     DateTime?       @db.Timestamp(0)
+  updated_at                                     DateTime?       @db.Timestamp(0)
+  deleted_at                                     DateTime?       @db.Timestamp(0)
+  created_by                                     BigInt?
+  updated_by                                     BigInt?
+  users_ppe_inspection_results_created_byTousers users?          @relation("ppe_inspection_results_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_inspection_results_created_by_foreign")
+  ppe_check_types                                ppe_check_types @relation(fields: [ppe_check_type_id], references: [id], onUpdate: NoAction, map: "ppe_inspection_results_ppe_check_type_id_foreign")
+  ppe_criteria                                   ppe_criteria    @relation(fields: [ppe_criterion_id], references: [id], onUpdate: NoAction, map: "ppe_inspection_results_ppe_criterion_id_foreign")
+  ppe_inspections                                ppe_inspections @relation(fields: [ppe_inspection_id], references: [id], onUpdate: NoAction, map: "ppe_inspection_results_ppe_inspection_id_foreign")
+  users_ppe_inspection_results_updated_byTousers users?          @relation("ppe_inspection_results_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_inspection_results_updated_by_foreign")
+  workers                                        workers         @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "ppe_inspection_results_worker_id_foreign")
+
+  @@unique([ppe_inspection_id, ppe_criterion_id, worker_id], map: "ppe_inspection_cell_unique")
+  @@index([worker_id, ppe_check_type_id], map: "ppe_inspection_results_worker_id_ppe_check_type_id_index")
+}
+
+model ppe_inspection_workers {
+  id                BigInt          @id @default(autoincrement())
+  ppe_inspection_id BigInt
+  worker_id         BigInt
+  name              String          @db.VarChar(255)
+  uid               String          @db.VarChar(255)
+  created_at        DateTime?       @db.Timestamp(0)
+  updated_at        DateTime?       @db.Timestamp(0)
+  ppe_inspections   ppe_inspections @relation(fields: [ppe_inspection_id], references: [id], onUpdate: NoAction, map: "ppe_inspection_workers_ppe_inspection_id_foreign")
+  workers           workers         @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "ppe_inspection_workers_worker_id_foreign")
+
+  @@unique([ppe_inspection_id, worker_id], map: "ppe_inspection_workers_ppe_inspection_id_worker_id_unique")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ppe_inspections {
+  id                                        BigInt                   @id @default(autoincrement())
+  area_id                                   BigInt
+  period                                    String                   @db.VarChar(7)
+  date                                      DateTime                 @db.Date
+  inspector_id                              BigInt?
+  status                                    String                   @default("Draft") @db.VarChar(255)
+  reopen_reason                             String?
+  completed_at                              DateTime?                @db.Timestamp(0)
+  deleted_at                                DateTime?                @db.Timestamp(0)
+  created_at                                DateTime?                @db.Timestamp(0)
+  updated_at                                DateTime?                @db.Timestamp(0)
+  created_by                                BigInt?
+  updated_by                                BigInt?
+  ppe_inspection_results                    ppe_inspection_results[]
+  ppe_inspection_workers                    ppe_inspection_workers[]
+  areas                                     areas                    @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "ppe_inspections_area_id_foreign")
+  users_ppe_inspections_created_byTousers   users?                   @relation("ppe_inspections_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_inspections_created_by_foreign")
+  users_ppe_inspections_inspector_idTousers users?                   @relation("ppe_inspections_inspector_idTousers", fields: [inspector_id], references: [id], onUpdate: NoAction, map: "ppe_inspections_inspector_id_foreign")
+  users_ppe_inspections_updated_byTousers   users?                   @relation("ppe_inspections_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_inspections_updated_by_foreign")
+
+  @@unique([area_id, period], map: "ppe_inspections_area_id_period_unique")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ppe_issues {
+  id                                 BigInt    @id @default(autoincrement())
+  date                               DateTime  @db.Date
+  area_id                            BigInt
+  ppe_item_id                        BigInt
+  size                               String    @default("") @db.VarChar(30)
+  qty                                Int
+  worker_id                          BigInt
+  reason                             String    @db.VarChar(255)
+  note                               String?
+  source_key                         String?   @unique(map: "ppe_issues_source_key_unique") @db.VarChar(255)
+  created_by                         BigInt?
+  updated_by                         BigInt?
+  deletion_reason                    String?
+  created_at                         DateTime? @db.Timestamp(0)
+  updated_at                         DateTime? @db.Timestamp(0)
+  deleted_at                         DateTime? @db.Timestamp(0)
+  areas                              areas     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "ppe_issues_area_id_foreign")
+  users_ppe_issues_created_byTousers users?    @relation("ppe_issues_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_issues_created_by_foreign")
+  ppe_items                          ppe_items @relation(fields: [ppe_item_id], references: [id], onUpdate: NoAction, map: "ppe_issues_ppe_item_id_foreign")
+  users_ppe_issues_updated_byTousers users?    @relation("ppe_issues_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_issues_updated_by_foreign")
+  workers                            workers   @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "ppe_issues_worker_id_foreign")
+
+  @@index([area_id, date], map: "ppe_issues_area_id_date_index")
+  @@index([area_id, ppe_item_id, size], map: "ppe_issues_area_id_ppe_item_id_size_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model ppe_items {
+  id                                BigInt               @id @default(autoincrement())
+  name                              String               @db.VarChar(255)
+  specification                     String?
+  unit                              String               @default("pcs") @db.VarChar(30)
+  sizes                             Json                 @default("[]")
+  min_stock                         Int?
+  is_active                         Boolean              @default(true)
+  ppe_category_id                   BigInt
+  ppe_check_type_id                 BigInt?
+  created_by                        BigInt?
+  updated_by                        BigInt?
+  deletion_reason                   String?
+  created_at                        DateTime?            @db.Timestamp(0)
+  updated_at                        DateTime?            @db.Timestamp(0)
+  deleted_at                        DateTime?            @db.Timestamp(0)
+  ppe_issues                        ppe_issues[]
+  users_ppe_items_created_byTousers users?               @relation("ppe_items_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_items_created_by_foreign")
+  ppe_categories                    ppe_categories       @relation(fields: [ppe_category_id], references: [id], onUpdate: NoAction, map: "ppe_items_ppe_category_id_foreign")
+  ppe_check_types                   ppe_check_types?     @relation(fields: [ppe_check_type_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "ppe_items_ppe_check_type_id_foreign")
+  users_ppe_items_updated_byTousers users?               @relation("ppe_items_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_items_updated_by_foreign")
+  ppe_not_applicable                ppe_not_applicable[]
+  ppe_receipts                      ppe_receipts[]
+}
+
+model ppe_not_applicable {
+  id                                         BigInt    @id @default(autoincrement())
+  worker_id                                  BigInt
+  ppe_item_id                                BigInt
+  reason                                     String
+  created_by                                 BigInt?
+  updated_by                                 BigInt?
+  created_at                                 DateTime? @db.Timestamp(0)
+  updated_at                                 DateTime? @db.Timestamp(0)
+  deleted_at                                 DateTime? @db.Timestamp(0)
+  users_ppe_not_applicable_created_byTousers users?    @relation("ppe_not_applicable_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_not_applicable_created_by_foreign")
+  ppe_items                                  ppe_items @relation(fields: [ppe_item_id], references: [id], onUpdate: NoAction, map: "ppe_not_applicable_ppe_item_id_foreign")
+  users_ppe_not_applicable_updated_byTousers users?    @relation("ppe_not_applicable_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_not_applicable_updated_by_foreign")
+  workers                                    workers   @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "ppe_not_applicable_worker_id_foreign")
+
+  @@unique([worker_id, ppe_item_id], map: "ppe_not_applicable_worker_id_ppe_item_id_unique")
+}
+
+model ppe_observation_items {
+  id               BigInt           @id @default(autoincrement())
+  observation_id   BigInt
+  ppe_name         String           @db.VarChar(100)
+  worn             Boolean
+  created_at       DateTime?        @db.Timestamp(0)
+  updated_at       DateTime?        @db.Timestamp(0)
+  ppe_observations ppe_observations @relation(fields: [observation_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "ppe_observation_items_observation_id_foreign")
+
+  @@unique([observation_id, ppe_name], map: "ppe_observation_items_observation_id_ppe_name_unique")
+}
+
+model ppe_observations {
+  id                                        BigInt                  @id @default(autoincrement())
+  date                                      DateTime                @db.Date
+  area_id                                   BigInt
+  worker_id                                 BigInt
+  job                                       String                  @db.VarChar(255)
+  location                                  String                  @db.VarChar(255)
+  is_compliant                              Boolean
+  is_unsafe_action                          Boolean
+  unsafe_description                        String?
+  note                                      String?
+  deletion_reason                           String?
+  observer_id                               BigInt?
+  created_by                                BigInt?
+  updated_by                                BigInt?
+  source_key                                String?                 @unique(map: "ppe_observations_source_key_unique") @db.VarChar(255)
+  deleted_at                                DateTime?               @db.Timestamp(0)
+  created_at                                DateTime?               @db.Timestamp(0)
+  updated_at                                DateTime?               @db.Timestamp(0)
+  plant_area_id                             BigInt?
+  ppe_observation_items                     ppe_observation_items[]
+  areas                                     areas                   @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "ppe_observations_area_id_foreign")
+  users_ppe_observations_created_byTousers  users?                  @relation("ppe_observations_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_observations_created_by_foreign")
+  users_ppe_observations_observer_idTousers users?                  @relation("ppe_observations_observer_idTousers", fields: [observer_id], references: [id], onUpdate: NoAction, map: "ppe_observations_observer_id_foreign")
+  plant_areas                               plant_areas?            @relation(fields: [plant_area_id], references: [id], onUpdate: NoAction, map: "ppe_observations_plant_area_id_foreign")
+  users_ppe_observations_updated_byTousers  users?                  @relation("ppe_observations_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_observations_updated_by_foreign")
+  workers                                   workers                 @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "ppe_observations_worker_id_foreign")
+
+  @@index([area_id, date], map: "ppe_observations_area_id_date_index")
+  @@index([worker_id, date], map: "ppe_observations_worker_id_date_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ppe_receipts {
+  id                                   BigInt    @id @default(autoincrement())
+  date                                 DateTime  @db.Date
+  area_id                              BigInt
+  ppe_item_id                          BigInt
+  size                                 String    @default("") @db.VarChar(30)
+  qty                                  Int
+  received_by                          String    @db.VarChar(255)
+  supplier                             String?   @db.VarChar(255)
+  document_ref                         String?   @db.VarChar(255)
+  note                                 String?
+  source_key                           String?   @unique(map: "ppe_receipts_source_key_unique") @db.VarChar(255)
+  created_by                           BigInt?
+  updated_by                           BigInt?
+  deletion_reason                      String?
+  created_at                           DateTime? @db.Timestamp(0)
+  updated_at                           DateTime? @db.Timestamp(0)
+  deleted_at                           DateTime? @db.Timestamp(0)
+  received_by_worker_id                BigInt?
+  areas                                areas     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "ppe_receipts_area_id_foreign")
+  users_ppe_receipts_created_byTousers users?    @relation("ppe_receipts_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "ppe_receipts_created_by_foreign")
+  ppe_items                            ppe_items @relation(fields: [ppe_item_id], references: [id], onUpdate: NoAction, map: "ppe_receipts_ppe_item_id_foreign")
+  workers                              workers?  @relation(fields: [received_by_worker_id], references: [id], onUpdate: NoAction, map: "ppe_receipts_received_by_worker_id_foreign")
+  users_ppe_receipts_updated_byTousers users?    @relation("ppe_receipts_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "ppe_receipts_updated_by_foreign")
+
+  @@index([area_id, date], map: "ppe_receipts_area_id_date_index")
+  @@index([area_id, ppe_item_id, size], map: "ppe_receipts_area_id_ppe_item_id_size_index")
+}
+
+model role_has_permissions {
+  permission_id BigInt
+  role_id       BigInt
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "role_has_permissions_permission_id_foreign")
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "role_has_permissions_role_id_foreign")
+
+  @@id([permission_id, role_id])
+}
+
+model roles {
+  id                   BigInt                 @id @default(autoincrement())
+  name                 String                 @db.VarChar(255)
+  guard_name           String                 @db.VarChar(255)
+  created_at           DateTime?              @db.Timestamp(0)
+  updated_at           DateTime?              @db.Timestamp(0)
+  model_has_roles      model_has_roles[]
+  role_has_permissions role_has_permissions[]
+
+  @@unique([name, guard_name], map: "roles_name_guard_name_unique")
+}
+
+model safety_stats {
+  id                                   BigInt    @id @default(autoincrement())
+  area_id                              BigInt
+  period                               String    @db.VarChar(7)
+  man_hours                            Decimal   @db.Decimal(14, 2)
+  note                                 String?
+  created_by                           BigInt?
+  updated_by                           BigInt?
+  created_at                           DateTime? @db.Timestamp(0)
+  updated_at                           DateTime? @db.Timestamp(0)
+  areas                                areas     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "safety_stats_area_id_foreign")
+  users_safety_stats_created_byTousers users?    @relation("safety_stats_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "safety_stats_created_by_foreign")
+  users_safety_stats_updated_byTousers users?    @relation("safety_stats_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "safety_stats_updated_by_foreign")
+
+  @@unique([area_id, period], map: "safety_stats_area_id_period_unique")
+}
+
+model sap_entries {
+  id                                  BigInt    @id @default(autoincrement())
+  contract_id                         BigInt
+  area_id                             BigInt
+  period                              String    @db.VarChar(7)
+  worker_id                           BigInt
+  sap_position                        String    @db.VarChar(30)
+  frm_verification                    Int       @default(0)
+  hse_meetings                        Int       @default(0)
+  hse_inspections                     Int       @default(0)
+  hse_observations                    Int?
+  created_by                          BigInt?
+  updated_by                          BigInt?
+  created_at                          DateTime? @db.Timestamp(0)
+  updated_at                          DateTime? @db.Timestamp(0)
+  deleted_at                          DateTime? @db.Timestamp(0)
+  areas                               areas     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "sap_entries_area_id_foreign")
+  contracts                           contracts @relation(fields: [contract_id], references: [id], onUpdate: NoAction, map: "sap_entries_contract_id_foreign")
+  users_sap_entries_created_byTousers users?    @relation("sap_entries_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "sap_entries_created_by_foreign")
+  users_sap_entries_updated_byTousers users?    @relation("sap_entries_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "sap_entries_updated_by_foreign")
+  workers                             workers   @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "sap_entries_worker_id_foreign")
+
+  @@unique([contract_id, period, worker_id], map: "sap_entries_contract_period_worker_unique", where: raw("(deleted_at IS NULL)"))
+  @@index([contract_id, period], map: "sap_entries_contract_id_period_index")
+}
+
+model sessions {
+  id            String  @id @db.VarChar(255)
+  user_id       BigInt?
+  ip_address    String? @db.VarChar(45)
+  user_agent    String?
+  payload       String
+  last_activity Int
+
+  @@index([last_activity], map: "sessions_last_activity_index")
+  @@index([user_id], map: "sessions_user_id_index")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model shared_equipment {
+  id                                       BigInt                       @id @default(autoincrement())
+  area_id                                  BigInt
+  name                                     String                       @db.VarChar(150)
+  code                                     String                       @db.VarChar(40)
+  status                                   String                       @default("Active") @db.VarChar(10)
+  notes                                    String?
+  deletion_reason                          String?
+  created_by                               BigInt?
+  updated_by                               BigInt?
+  created_at                               DateTime?                    @db.Timestamp(0)
+  updated_at                               DateTime?                    @db.Timestamp(0)
+  deleted_at                               DateTime?                    @db.Timestamp(0)
+  category_id                              BigInt?
+  areas                                    areas                        @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "shared_equipment_area_id_foreign")
+  shared_equipment_categories              shared_equipment_categories? @relation(fields: [category_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "shared_equipment_category_id_foreign")
+  users_shared_equipment_created_byTousers users?                       @relation("shared_equipment_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "shared_equipment_created_by_foreign")
+  users_shared_equipment_updated_byTousers users?                       @relation("shared_equipment_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "shared_equipment_updated_by_foreign")
+  shared_equipment_checks                  shared_equipment_checks[]
+
+  @@index([area_id, category_id], map: "shared_equipment_area_id_category_id_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model shared_equipment_categories {
+  id                                                  BigInt             @id @default(autoincrement())
+  name                                                String             @db.VarChar(100)
+  notes                                               String?            @db.VarChar(500)
+  status                                              String             @default("Active") @db.VarChar(10)
+  sort_order                                          Int                @default(0)
+  deletion_reason                                     String?
+  created_by                                          BigInt?
+  updated_by                                          BigInt?
+  created_at                                          DateTime?          @db.Timestamp(0)
+  updated_at                                          DateTime?          @db.Timestamp(0)
+  deleted_at                                          DateTime?          @db.Timestamp(0)
+  shared_equipment                                    shared_equipment[]
+  users_shared_equipment_categories_created_byTousers users?             @relation("shared_equipment_categories_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "shared_equipment_categories_created_by_foreign")
+  users_shared_equipment_categories_updated_byTousers users?             @relation("shared_equipment_categories_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "shared_equipment_categories_updated_by_foreign")
+}
+
+model shared_equipment_checks {
+  id                                              BigInt           @id @default(autoincrement())
+  shared_equipment_id                             BigInt
+  area_id                                         BigInt
+  period                                          String           @db.VarChar(7)
+  result                                          String           @db.VarChar(20)
+  note                                            String?          @db.VarChar(500)
+  checked_on                                      DateTime         @db.Date
+  created_by                                      BigInt?
+  updated_by                                      BigInt?
+  created_at                                      DateTime?        @db.Timestamp(0)
+  updated_at                                      DateTime?        @db.Timestamp(0)
+  deleted_at                                      DateTime?        @db.Timestamp(0)
+  areas                                           areas            @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "shared_equipment_checks_area_id_foreign")
+  users_shared_equipment_checks_created_byTousers users?           @relation("shared_equipment_checks_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "shared_equipment_checks_created_by_foreign")
+  shared_equipment                                shared_equipment @relation(fields: [shared_equipment_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "shared_equipment_checks_shared_equipment_id_foreign")
+  users_shared_equipment_checks_updated_byTousers users?           @relation("shared_equipment_checks_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "shared_equipment_checks_updated_by_foreign")
+
+  @@unique([shared_equipment_id, period], map: "shared_equipment_checks_item_period_unique", where: raw("(deleted_at IS NULL)"))
+  @@index([area_id, period], map: "shared_equipment_checks_area_id_period_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model shared_equipment_submissions {
+  id                                                     BigInt    @id @default(autoincrement())
+  area_id                                                BigInt
+  period                                                 String    @db.VarChar(7)
+  status                                                 String    @default("draft") @db.VarChar(10)
+  submitted_at                                           DateTime? @db.Timestamp(0)
+  submitted_by                                           BigInt?
+  note                                                   String?   @db.VarChar(500)
+  counts                                                 Json?
+  snapshot                                               Json?
+  reopened_at                                            DateTime? @db.Timestamp(0)
+  reopen_reason                                          String?
+  created_by                                             BigInt?
+  updated_by                                             BigInt?
+  created_at                                             DateTime? @db.Timestamp(0)
+  updated_at                                             DateTime? @db.Timestamp(0)
+  deleted_at                                             DateTime? @db.Timestamp(0)
+  areas                                                  areas     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "shared_equipment_submissions_area_id_foreign")
+  users_shared_equipment_submissions_created_byTousers   users?    @relation("shared_equipment_submissions_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "shared_equipment_submissions_created_by_foreign")
+  users_shared_equipment_submissions_submitted_byTousers users?    @relation("shared_equipment_submissions_submitted_byTousers", fields: [submitted_by], references: [id], onUpdate: NoAction, map: "shared_equipment_submissions_submitted_by_foreign")
+  users_shared_equipment_submissions_updated_byTousers   users?    @relation("shared_equipment_submissions_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "shared_equipment_submissions_updated_by_foreign")
+
+  @@unique([area_id, period], map: "shared_equipment_submissions_area_period_unique", where: raw("(deleted_at IS NULL)"))
+  @@index([area_id, period], map: "shared_equipment_submissions_area_id_period_index")
+  @@index([period], map: "shared_equipment_submissions_period_index")
+}
+
+model tbm_attendees {
+  id                                    BigInt       @id @default(autoincrement())
+  tbm_session_id                        BigInt
+  worker_id                             BigInt
+  created_by                            BigInt?
+  updated_by                            BigInt?
+  created_at                            DateTime?    @db.Timestamp(0)
+  updated_at                            DateTime?    @db.Timestamp(0)
+  deleted_at                            DateTime?    @db.Timestamp(0)
+  users_tbm_attendees_created_byTousers users?       @relation("tbm_attendees_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tbm_attendees_created_by_foreign")
+  tbm_sessions                          tbm_sessions @relation(fields: [tbm_session_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "tbm_attendees_tbm_session_id_foreign")
+  users_tbm_attendees_updated_byTousers users?       @relation("tbm_attendees_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tbm_attendees_updated_by_foreign")
+  workers                               workers      @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "tbm_attendees_worker_id_foreign")
+
+  @@unique([tbm_session_id, worker_id], map: "tbm_attendees_tbm_session_id_worker_id_unique")
+  @@index([worker_id], map: "tbm_attendees_worker_id_index")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model tbm_sessions {
+  id                                   BigInt          @id @default(autoincrement())
+  number                               String          @unique(map: "tbm_sessions_number_unique") @db.VarChar(24)
+  date                                 DateTime        @db.Date
+  area_id                              BigInt
+  topic                                String          @db.VarChar(200)
+  summary                              String?
+  deletion_reason                      String?
+  created_by                           BigInt?
+  updated_by                           BigInt?
+  created_at                           DateTime?       @db.Timestamp(0)
+  updated_at                           DateTime?       @db.Timestamp(0)
+  deleted_at                           DateTime?       @db.Timestamp(0)
+  facilitator                          String          @db.VarChar(150)
+  tbm_attendees                        tbm_attendees[]
+  areas                                areas           @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "tbm_sessions_area_id_foreign")
+  users_tbm_sessions_created_byTousers users?          @relation("tbm_sessions_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tbm_sessions_created_by_foreign")
+  users_tbm_sessions_updated_byTousers users?          @relation("tbm_sessions_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tbm_sessions_updated_by_foreign")
+
+  @@index([area_id, date], map: "tbm_sessions_area_id_date_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tech_activities {
+  id                                      BigInt                    @id @default(autoincrement())
+  number                                  String                    @unique(map: "tech_activities_number_unique") @db.VarChar(20)
+  date                                    DateTime                  @db.Date
+  area_id                                 BigInt
+  plant_area_id                           BigInt
+  plant_note                              String?                   @db.VarChar(255)
+  wo_number                               String?                   @db.VarChar(50)
+  issue                                   String                    @db.VarChar(500)
+  action                                  String
+  activity_category_id                    BigInt
+  maintenance_class                       String                    @db.VarChar(255)
+  priority                                String                    @db.VarChar(255)
+  duration_hours                          Decimal                   @db.Decimal(5, 1)
+  manpower                                Int                       @db.SmallInt
+  status                                  String                    @db.VarChar(255)
+  notes                                   String?
+  inspection_id                           BigInt?
+  created_by                              BigInt?
+  updated_by                              BigInt?
+  deletion_reason                         String?
+  created_at                              DateTime?                 @db.Timestamp(0)
+  updated_at                              DateTime?                 @db.Timestamp(0)
+  deleted_at                              DateTime?                 @db.Timestamp(0)
+  result                                  String?
+  notif                                   BigInt?
+  activity_categories                     activity_categories       @relation(fields: [activity_category_id], references: [id], onUpdate: NoAction, map: "tech_activities_activity_category_id_foreign")
+  areas                                   areas                     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "tech_activities_area_id_foreign")
+  users_tech_activities_created_byTousers users?                    @relation("tech_activities_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tech_activities_created_by_foreign")
+  inspections                             inspections?              @relation(fields: [inspection_id], references: [id], onUpdate: NoAction, map: "tech_activities_inspection_id_foreign")
+  plant_areas                             plant_areas               @relation(fields: [plant_area_id], references: [id], onUpdate: NoAction, map: "tech_activities_plant_area_id_foreign")
+  users_tech_activities_updated_byTousers users?                    @relation("tech_activities_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tech_activities_updated_by_foreign")
+  tech_activity_crew                      tech_activity_crew[]
+  tech_activity_equipment                 tech_activity_equipment[]
+
+  @@index([activity_category_id], map: "tech_activities_activity_category_id_index")
+  @@index([area_id, date], map: "tech_activities_area_id_date_index")
+  @@index([date], map: "tech_activities_date_index")
+  @@index([notif], map: "tech_activities_notif_index")
+  @@index([plant_area_id], map: "tech_activities_plant_area_id_index")
+  @@index([status, date], map: "tech_activities_status_date_index")
+}
+
+model tech_activity_crew {
+  tech_activity_id BigInt
+  worker_id        BigInt
+  position         Int             @default(0) @db.SmallInt
+  tech_activities  tech_activities @relation(fields: [tech_activity_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "tech_activity_crew_tech_activity_id_foreign")
+  workers          workers         @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "tech_activity_crew_worker_id_foreign")
+
+  @@id([tech_activity_id, worker_id])
+  @@index([worker_id], map: "tech_activity_crew_worker_id_index")
+}
+
+model tech_activity_equipment {
+  tech_activity_id BigInt
+  equipment_id     BigInt
+  position         Int             @default(0) @db.SmallInt
+  equipment        equipment       @relation(fields: [equipment_id], references: [id], onUpdate: NoAction, map: "tech_activity_equipment_equipment_id_foreign")
+  tech_activities  tech_activities @relation(fields: [tech_activity_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "tech_activity_equipment_tech_activity_id_foreign")
+
+  @@id([tech_activity_id, equipment_id])
+  @@index([equipment_id], map: "tech_activity_equipment_equipment_id_index")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model tech_doc_files {
+  id                                     BigInt            @id @default(autoincrement())
+  area_id                                BigInt
+  folder_id                              BigInt?
+  name                                   String            @db.VarChar(160)
+  disk                                   String            @db.VarChar(30)
+  path                                   String            @db.VarChar(255)
+  mime                                   String            @db.VarChar(100)
+  size                                   BigInt
+  sha256                                 String            @db.Char(64)
+  created_by                             BigInt?
+  updated_by                             BigInt?
+  created_at                             DateTime?         @db.Timestamp(0)
+  updated_at                             DateTime?         @db.Timestamp(0)
+  deleted_at                             DateTime?         @db.Timestamp(0)
+  areas                                  areas             @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "tech_doc_files_area_id_foreign")
+  users_tech_doc_files_created_byTousers users?            @relation("tech_doc_files_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tech_doc_files_created_by_foreign")
+  tech_doc_folders                       tech_doc_folders? @relation(fields: [folder_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tech_doc_files_folder_id_foreign")
+  users_tech_doc_files_updated_byTousers users?            @relation("tech_doc_files_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tech_doc_files_updated_by_foreign")
+
+  @@index([area_id], map: "tech_doc_files_area_id_index")
+  @@index([folder_id], map: "tech_doc_files_folder_id_index")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model tech_doc_folders {
+  id                                       BigInt             @id @default(autoincrement())
+  area_id                                  BigInt
+  parent_id                                BigInt?
+  name                                     String             @db.VarChar(150)
+  created_by                               BigInt?
+  updated_by                               BigInt?
+  created_at                               DateTime?          @db.Timestamp(0)
+  updated_at                               DateTime?          @db.Timestamp(0)
+  deleted_at                               DateTime?          @db.Timestamp(0)
+  tech_doc_files                           tech_doc_files[]
+  areas                                    areas              @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "tech_doc_folders_area_id_foreign")
+  users_tech_doc_folders_created_byTousers users?             @relation("tech_doc_folders_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tech_doc_folders_created_by_foreign")
+  tech_doc_folders                         tech_doc_folders?  @relation("tech_doc_foldersTotech_doc_folders", fields: [parent_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tech_doc_folders_parent_id_foreign")
+  other_tech_doc_folders                   tech_doc_folders[] @relation("tech_doc_foldersTotech_doc_folders")
+  users_tech_doc_folders_updated_byTousers users?             @relation("tech_doc_folders_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tech_doc_folders_updated_by_foreign")
+
+  @@index([area_id], map: "tech_doc_folders_area_id_index")
+  @@index([parent_id], map: "tech_doc_folders_parent_id_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model tool_categories {
+  id                                      BigInt    @id @default(autoincrement())
+  name                                    String    @db.VarChar(100)
+  notes                                   String?   @db.VarChar(500)
+  status                                  String    @default("Active") @db.VarChar(10)
+  sort_order                              Int       @default(0)
+  deletion_reason                         String?
+  created_by                              BigInt?
+  updated_by                              BigInt?
+  created_at                              DateTime? @db.Timestamp(0)
+  updated_at                              DateTime? @db.Timestamp(0)
+  deleted_at                              DateTime? @db.Timestamp(0)
+  users_tool_categories_created_byTousers users?    @relation("tool_categories_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tool_categories_created_by_foreign")
+  users_tool_categories_updated_byTousers users?    @relation("tool_categories_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tool_categories_updated_by_foreign")
+  tools                                   tools[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tool_inspection_rows {
+  id                                           BigInt               @id @default(autoincrement())
+  tool_inspection_id                           BigInt
+  tool_template_item_id                        BigInt?
+  item_name                                    String               @db.VarChar(150)
+  quantity                                     Int                  @default(1) @db.SmallInt
+  sort_order                                   Int                  @default(0)
+  result                                       String?              @db.VarChar(20)
+  remarks                                      String?              @db.VarChar(500)
+  follow_up                                    String?              @db.VarChar(500)
+  created_by                                   BigInt?
+  updated_by                                   BigInt?
+  created_at                                   DateTime?            @db.Timestamp(0)
+  updated_at                                   DateTime?            @db.Timestamp(0)
+  deleted_at                                   DateTime?            @db.Timestamp(0)
+  users_tool_inspection_rows_created_byTousers users?               @relation("tool_inspection_rows_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tool_inspection_rows_created_by_foreign")
+  tool_inspections                             tool_inspections     @relation(fields: [tool_inspection_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "tool_inspection_rows_tool_inspection_id_foreign")
+  tool_template_items                          tool_template_items? @relation(fields: [tool_template_item_id], references: [id], onUpdate: NoAction, map: "tool_inspection_rows_tool_template_item_id_foreign")
+  users_tool_inspection_rows_updated_byTousers users?               @relation("tool_inspection_rows_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tool_inspection_rows_updated_by_foreign")
+
+  @@index([tool_inspection_id, sort_order], map: "tool_inspection_rows_tool_inspection_id_sort_order_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tool_inspections {
+  id                                                       BigInt                 @id @default(autoincrement())
+  worker_id                                                BigInt
+  tool_template_id                                         BigInt
+  area_id                                                  BigInt
+  period                                                   String                 @db.VarChar(7)
+  status                                                   String                 @default("draft") @db.VarChar(10)
+  inspected_on                                             DateTime?              @db.Date
+  inspected_by_worker_id                                   BigInt?
+  note                                                     String?                @db.VarChar(500)
+  counts                                                   Json?
+  snapshot                                                 Json?
+  submitted_at                                             DateTime?              @db.Timestamp(0)
+  submitted_by                                             BigInt?
+  reopened_at                                              DateTime?              @db.Timestamp(0)
+  reopen_reason                                            String?
+  created_by                                               BigInt?
+  updated_by                                               BigInt?
+  created_at                                               DateTime?              @db.Timestamp(0)
+  updated_at                                               DateTime?              @db.Timestamp(0)
+  deleted_at                                               DateTime?              @db.Timestamp(0)
+  tool_inspection_rows                                     tool_inspection_rows[]
+  areas                                                    areas                  @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "tool_inspections_area_id_foreign")
+  users_tool_inspections_created_byTousers                 users?                 @relation("tool_inspections_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tool_inspections_created_by_foreign")
+  workers_tool_inspections_inspected_by_worker_idToworkers workers?               @relation("tool_inspections_inspected_by_worker_idToworkers", fields: [inspected_by_worker_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tool_inspections_inspected_by_worker_id_foreign")
+  users_tool_inspections_submitted_byTousers               users?                 @relation("tool_inspections_submitted_byTousers", fields: [submitted_by], references: [id], onUpdate: NoAction, map: "tool_inspections_submitted_by_foreign")
+  tool_templates                                           tool_templates         @relation(fields: [tool_template_id], references: [id], onUpdate: NoAction, map: "tool_inspections_tool_template_id_foreign")
+  users_tool_inspections_updated_byTousers                 users?                 @relation("tool_inspections_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tool_inspections_updated_by_foreign")
+  workers_tool_inspections_worker_idToworkers              workers                @relation("tool_inspections_worker_idToworkers", fields: [worker_id], references: [id], onUpdate: NoAction, map: "tool_inspections_worker_id_foreign")
+
+  @@unique([worker_id, period], map: "tool_inspections_worker_period_unique", where: raw("(deleted_at IS NULL)"))
+  @@index([area_id, period], map: "tool_inspections_area_id_period_index")
+  @@index([period], map: "tool_inspections_period_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tool_issues {
+  id                                  BigInt    @id @default(autoincrement())
+  date                                DateTime  @db.Date
+  area_id                             BigInt
+  tool_id                             BigInt
+  qty                                 Int
+  worker_id                           BigInt
+  reason                              String    @db.VarChar(10)
+  note                                String?
+  source_key                          String?   @unique(map: "tool_issues_source_key_unique") @db.VarChar(255)
+  deletion_reason                     String?
+  created_by                          BigInt?
+  updated_by                          BigInt?
+  created_at                          DateTime? @db.Timestamp(0)
+  updated_at                          DateTime? @db.Timestamp(0)
+  deleted_at                          DateTime? @db.Timestamp(0)
+  areas                               areas     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "tool_issues_area_id_foreign")
+  users_tool_issues_created_byTousers users?    @relation("tool_issues_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tool_issues_created_by_foreign")
+  tools                               tools     @relation(fields: [tool_id], references: [id], onUpdate: NoAction, map: "tool_issues_tool_id_foreign")
+  users_tool_issues_updated_byTousers users?    @relation("tool_issues_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tool_issues_updated_by_foreign")
+  workers                             workers   @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "tool_issues_worker_id_foreign")
+
+  @@index([area_id, date], map: "tool_issues_area_id_date_index")
+  @@index([area_id, tool_id], map: "tool_issues_area_id_tool_id_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tool_receipts {
+  id                                    BigInt    @id @default(autoincrement())
+  date                                  DateTime  @db.Date
+  area_id                               BigInt
+  tool_id                               BigInt
+  qty                                   Int
+  received_by                           String    @db.VarChar(255)
+  supplier                              String?   @db.VarChar(255)
+  note                                  String?
+  source_key                            String?   @unique(map: "tool_receipts_source_key_unique") @db.VarChar(255)
+  deletion_reason                       String?
+  created_by                            BigInt?
+  updated_by                            BigInt?
+  created_at                            DateTime? @db.Timestamp(0)
+  updated_at                            DateTime? @db.Timestamp(0)
+  deleted_at                            DateTime? @db.Timestamp(0)
+  received_by_worker_id                 BigInt?
+  areas                                 areas     @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "tool_receipts_area_id_foreign")
+  users_tool_receipts_created_byTousers users?    @relation("tool_receipts_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tool_receipts_created_by_foreign")
+  workers                               workers?  @relation(fields: [received_by_worker_id], references: [id], onUpdate: NoAction, map: "tool_receipts_received_by_worker_id_foreign")
+  tools                                 tools     @relation(fields: [tool_id], references: [id], onUpdate: NoAction, map: "tool_receipts_tool_id_foreign")
+  users_tool_receipts_updated_byTousers users?    @relation("tool_receipts_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tool_receipts_updated_by_foreign")
+
+  @@index([area_id, date], map: "tool_receipts_area_id_date_index")
+  @@index([area_id, tool_id], map: "tool_receipts_area_id_tool_id_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tool_template_items {
+  id                                          BigInt                 @id @default(autoincrement())
+  tool_template_id                            BigInt
+  name                                        String                 @db.VarChar(150)
+  quantity                                    Int                    @default(1) @db.SmallInt
+  sort_order                                  Int                    @default(0)
+  created_by                                  BigInt?
+  updated_by                                  BigInt?
+  created_at                                  DateTime?              @db.Timestamp(0)
+  updated_at                                  DateTime?              @db.Timestamp(0)
+  deleted_at                                  DateTime?              @db.Timestamp(0)
+  tool_id                                     BigInt?
+  tool_inspection_rows                        tool_inspection_rows[]
+  users_tool_template_items_created_byTousers users?                 @relation("tool_template_items_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tool_template_items_created_by_foreign")
+  tools                                       tools?                 @relation(fields: [tool_id], references: [id], onUpdate: NoAction, map: "tool_template_items_tool_id_foreign")
+  tool_templates                              tool_templates         @relation(fields: [tool_template_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "tool_template_items_tool_template_id_foreign")
+  users_tool_template_items_updated_byTousers users?                 @relation("tool_template_items_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tool_template_items_updated_by_foreign")
+
+  @@index([tool_template_id, sort_order], map: "tool_template_items_tool_template_id_sort_order_index")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model tool_templates {
+  id                                     BigInt                @id @default(autoincrement())
+  name                                   String                @db.VarChar(150)
+  notes                                  String?
+  deletion_reason                        String?
+  created_by                             BigInt?
+  updated_by                             BigInt?
+  created_at                             DateTime?             @db.Timestamp(0)
+  updated_at                             DateTime?             @db.Timestamp(0)
+  deleted_at                             DateTime?             @db.Timestamp(0)
+  tool_inspections                       tool_inspections[]
+  tool_template_items                    tool_template_items[]
+  users_tool_templates_created_byTousers users?                @relation("tool_templates_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tool_templates_created_by_foreign")
+  users_tool_templates_updated_byTousers users?                @relation("tool_templates_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tool_templates_updated_by_foreign")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model tools {
+  id                            BigInt                @id @default(autoincrement())
+  tool_category_id              BigInt
+  name                          String                @db.VarChar(150)
+  code                          String?               @db.VarChar(40)
+  unit                          String                @db.VarChar(30)
+  min_stock                     Int                   @default(0)
+  status                        String                @default("Active") @db.VarChar(10)
+  notes                         String?
+  deletion_reason               String?
+  created_by                    BigInt?
+  updated_by                    BigInt?
+  created_at                    DateTime?             @db.Timestamp(0)
+  updated_at                    DateTime?             @db.Timestamp(0)
+  deleted_at                    DateTime?             @db.Timestamp(0)
+  tool_issues                   tool_issues[]
+  tool_receipts                 tool_receipts[]
+  tool_template_items           tool_template_items[]
+  users_tools_created_byTousers users?                @relation("tools_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "tools_created_by_foreign")
+  tool_categories               tool_categories       @relation(fields: [tool_category_id], references: [id], onUpdate: NoAction, map: "tools_tool_category_id_foreign")
+  users_tools_updated_byTousers users?                @relation("tools_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "tools_updated_by_foreign")
+
+  @@index([tool_category_id], map: "tools_tool_category_id_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model training_records {
+  id                                       BigInt    @id @default(autoincrement())
+  worker_id                                BigInt
+  training_id                              BigInt
+  status                                   String    @db.VarChar(255)
+  date                                     DateTime? @db.Date
+  result                                   String?   @db.VarChar(255)
+  scheduled_date                           DateTime? @db.Date
+  expiry_date                              DateTime? @db.Date
+  provider                                 String?   @db.VarChar(255)
+  note                                     String?
+  created_by                               BigInt?
+  updated_by                               BigInt?
+  deletion_reason                          String?
+  created_at                               DateTime? @db.Timestamp(0)
+  updated_at                               DateTime? @db.Timestamp(0)
+  deleted_at                               DateTime? @db.Timestamp(0)
+  users_training_records_created_byTousers users?    @relation("training_records_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "training_records_created_by_foreign")
+  trainings                                trainings @relation(fields: [training_id], references: [id], onUpdate: NoAction, map: "training_records_training_id_foreign")
+  users_training_records_updated_byTousers users?    @relation("training_records_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "training_records_updated_by_foreign")
+  workers                                  workers   @relation(fields: [worker_id], references: [id], onUpdate: NoAction, map: "training_records_worker_id_foreign")
+
+  @@index([date], map: "training_records_date_index")
+  @@index([status, scheduled_date], map: "training_records_status_scheduled_date_index")
+  @@index([training_id, status], map: "training_records_training_id_status_index")
+  @@index([worker_id, training_id, status], map: "training_records_worker_id_training_id_status_index")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model training_requirements {
+  id                                            BigInt     @id @default(autoincrement())
+  training_id                                   BigInt
+  position_id                                   BigInt?
+  worker_id                                     BigInt?
+  is_required                                   Boolean    @default(true)
+  created_by                                    BigInt?
+  updated_by                                    BigInt?
+  deletion_reason                               String?
+  created_at                                    DateTime?  @db.Timestamp(0)
+  updated_at                                    DateTime?  @db.Timestamp(0)
+  deleted_at                                    DateTime?  @db.Timestamp(0)
+  users_training_requirements_created_byTousers users?     @relation("training_requirements_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "training_requirements_created_by_foreign")
+  positions                                     positions? @relation(fields: [position_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "training_requirements_position_id_foreign")
+  trainings                                     trainings  @relation(fields: [training_id], references: [id], onUpdate: NoAction, map: "training_requirements_training_id_foreign")
+  users_training_requirements_updated_byTousers users?     @relation("training_requirements_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "training_requirements_updated_by_foreign")
+  workers                                       workers?   @relation(fields: [worker_id], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "training_requirements_worker_id_foreign")
+
+  @@unique([position_id, training_id], map: "training_requirements_position_unique", where: raw("((position_id IS NOT NULL) AND (deleted_at IS NULL))"))
+  @@unique([worker_id, training_id], map: "training_requirements_worker_unique", where: raw("((worker_id IS NOT NULL) AND (deleted_at IS NULL))"))
+  @@index([worker_id], map: "training_requirements_worker_id_index")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model trainings {
+  id                                BigInt                  @id @default(autoincrement())
+  name                              String                  @db.VarChar(255)
+  group                             String                  @db.VarChar(60)
+  validity_months                   Int?                    @db.SmallInt
+  note                              String?
+  created_by                        BigInt?
+  updated_by                        BigInt?
+  deletion_reason                   String?
+  created_at                        DateTime?               @db.Timestamp(0)
+  updated_at                        DateTime?               @db.Timestamp(0)
+  deleted_at                        DateTime?               @db.Timestamp(0)
+  code                              String?                 @db.VarChar(30)
+  sort_order                        Int                     @default(0) @db.SmallInt
+  training_records                  training_records[]
+  training_requirements             training_requirements[]
+  users_trainings_created_byTousers users?                  @relation("trainings_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "trainings_created_by_foreign")
+  users_trainings_updated_byTousers users?                  @relation("trainings_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "trainings_updated_by_foreign")
+}
+
+model user_areas {
+  user_id    BigInt
+  area_id    BigInt
+  created_at DateTime? @db.Timestamp(0)
+  updated_at DateTime? @db.Timestamp(0)
+  areas      areas     @relation(fields: [area_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "user_areas_area_id_foreign")
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "user_areas_user_id_foreign")
+
+  @@id([user_id, area_id])
+  @@index([area_id], map: "user_areas_area_id_index")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model users {
+  id                                                                            BigInt                         @id @default(autoincrement())
+  name                                                                          String                         @db.VarChar(255)
+  email                                                                         String                         @db.VarChar(255)
+  email_verified_at                                                             DateTime?                      @db.Timestamp(0)
+  password                                                                      String                         @db.VarChar(255)
+  remember_token                                                                String?                        @db.VarChar(100)
+  created_at                                                                    DateTime?                      @db.Timestamp(0)
+  updated_at                                                                    DateTime?                      @db.Timestamp(0)
+  is_active                                                                     Boolean                        @default(true)
+  must_change_password                                                          Boolean                        @default(false)
+  password_changed_at                                                           DateTime?                      @db.Timestamp(0)
+  last_login_at                                                                 DateTime?                      @db.Timestamp(0)
+  created_by                                                                    BigInt?
+  updated_by                                                                    BigInt?
+  deleted_at                                                                    DateTime?                      @db.Timestamp(0)
+  activity_categories_activity_categories_created_byTousers                     activity_categories[]          @relation("activity_categories_created_byTousers")
+  activity_categories_activity_categories_updated_byTousers                     activity_categories[]          @relation("activity_categories_updated_byTousers")
+  app_settings_app_settings_created_byTousers                                   app_settings[]                 @relation("app_settings_created_byTousers")
+  app_settings_app_settings_updated_byTousers                                   app_settings[]                 @relation("app_settings_updated_byTousers")
+  areas_areas_created_byTousers                                                 areas[]                        @relation("areas_created_byTousers")
+  areas_areas_updated_byTousers                                                 areas[]                        @relation("areas_updated_byTousers")
+  attachments_attachments_created_byTousers                                     attachments[]                  @relation("attachments_created_byTousers")
+  attachments_attachments_updated_byTousers                                     attachments[]                  @relation("attachments_updated_byTousers")
+  checklist_items_checklist_items_created_byTousers                             checklist_items[]              @relation("checklist_items_created_byTousers")
+  checklist_items_checklist_items_updated_byTousers                             checklist_items[]              @relation("checklist_items_updated_byTousers")
+  checklist_templates_checklist_templates_created_byTousers                     checklist_templates[]          @relation("checklist_templates_created_byTousers")
+  checklist_templates_checklist_templates_updated_byTousers                     checklist_templates[]          @relation("checklist_templates_updated_byTousers")
+  contracts_contracts_created_byTousers                                         contracts[]                    @relation("contracts_created_byTousers")
+  contracts_contracts_updated_byTousers                                         contracts[]                    @relation("contracts_updated_byTousers")
+  equipment_equipment_created_byTousers                                         equipment[]                    @relation("equipment_created_byTousers")
+  equipment_equipment_updated_byTousers                                         equipment[]                    @relation("equipment_updated_byTousers")
+  incident_types_incident_types_created_byTousers                               incident_types[]               @relation("incident_types_created_byTousers")
+  incident_types_incident_types_updated_byTousers                               incident_types[]               @relation("incident_types_updated_byTousers")
+  incidents_incidents_created_byTousers                                         incidents[]                    @relation("incidents_created_byTousers")
+  incidents_incidents_updated_byTousers                                         incidents[]                    @relation("incidents_updated_byTousers")
+  inspection_answers_inspection_answers_created_byTousers                       inspection_answers[]           @relation("inspection_answers_created_byTousers")
+  inspection_answers_inspection_answers_updated_byTousers                       inspection_answers[]           @relation("inspection_answers_updated_byTousers")
+  inspections_inspections_acknowledged_byTousers                                inspections[]                  @relation("inspections_acknowledged_byTousers")
+  inspections_inspections_created_byTousers                                     inspections[]                  @relation("inspections_created_byTousers")
+  inspections_inspections_inspector_idTousers                                   inspections[]                  @relation("inspections_inspector_idTousers")
+  inspections_inspections_updated_byTousers                                     inspections[]                  @relation("inspections_updated_byTousers")
+  instrument_types_instrument_types_created_byTousers                           instrument_types[]             @relation("instrument_types_created_byTousers")
+  instrument_types_instrument_types_updated_byTousers                           instrument_types[]             @relation("instrument_types_updated_byTousers")
+  manpower_plans_manpower_plans_created_byTousers                               manpower_plans[]               @relation("manpower_plans_created_byTousers")
+  manpower_plans_manpower_plans_updated_byTousers                               manpower_plans[]               @relation("manpower_plans_updated_byTousers")
+  mo_ptw_mo_ptw_created_byTousers                                               mo_ptw[]                       @relation("mo_ptw_created_byTousers")
+  mo_ptw_mo_ptw_updated_byTousers                                               mo_ptw[]                       @relation("mo_ptw_updated_byTousers")
+  plant_areas_plant_areas_created_byTousers                                     plant_areas[]                  @relation("plant_areas_created_byTousers")
+  plant_areas_plant_areas_updated_byTousers                                     plant_areas[]                  @relation("plant_areas_updated_byTousers")
+  positions_positions_created_byTousers                                         positions[]                    @relation("positions_created_byTousers")
+  positions_positions_updated_byTousers                                         positions[]                    @relation("positions_updated_byTousers")
+  ppe_categories_ppe_categories_created_byTousers                               ppe_categories[]               @relation("ppe_categories_created_byTousers")
+  ppe_categories_ppe_categories_updated_byTousers                               ppe_categories[]               @relation("ppe_categories_updated_byTousers")
+  ppe_check_types_ppe_check_types_created_byTousers                             ppe_check_types[]              @relation("ppe_check_types_created_byTousers")
+  ppe_check_types_ppe_check_types_updated_byTousers                             ppe_check_types[]              @relation("ppe_check_types_updated_byTousers")
+  ppe_criteria_ppe_criteria_created_byTousers                                   ppe_criteria[]                 @relation("ppe_criteria_created_byTousers")
+  ppe_criteria_ppe_criteria_updated_byTousers                                   ppe_criteria[]                 @relation("ppe_criteria_updated_byTousers")
+  ppe_inspection_results_ppe_inspection_results_created_byTousers               ppe_inspection_results[]       @relation("ppe_inspection_results_created_byTousers")
+  ppe_inspection_results_ppe_inspection_results_updated_byTousers               ppe_inspection_results[]       @relation("ppe_inspection_results_updated_byTousers")
+  ppe_inspections_ppe_inspections_created_byTousers                             ppe_inspections[]              @relation("ppe_inspections_created_byTousers")
+  ppe_inspections_ppe_inspections_inspector_idTousers                           ppe_inspections[]              @relation("ppe_inspections_inspector_idTousers")
+  ppe_inspections_ppe_inspections_updated_byTousers                             ppe_inspections[]              @relation("ppe_inspections_updated_byTousers")
+  ppe_issues_ppe_issues_created_byTousers                                       ppe_issues[]                   @relation("ppe_issues_created_byTousers")
+  ppe_issues_ppe_issues_updated_byTousers                                       ppe_issues[]                   @relation("ppe_issues_updated_byTousers")
+  ppe_items_ppe_items_created_byTousers                                         ppe_items[]                    @relation("ppe_items_created_byTousers")
+  ppe_items_ppe_items_updated_byTousers                                         ppe_items[]                    @relation("ppe_items_updated_byTousers")
+  ppe_not_applicable_ppe_not_applicable_created_byTousers                       ppe_not_applicable[]           @relation("ppe_not_applicable_created_byTousers")
+  ppe_not_applicable_ppe_not_applicable_updated_byTousers                       ppe_not_applicable[]           @relation("ppe_not_applicable_updated_byTousers")
+  ppe_observations_ppe_observations_created_byTousers                           ppe_observations[]             @relation("ppe_observations_created_byTousers")
+  ppe_observations_ppe_observations_observer_idTousers                          ppe_observations[]             @relation("ppe_observations_observer_idTousers")
+  ppe_observations_ppe_observations_updated_byTousers                           ppe_observations[]             @relation("ppe_observations_updated_byTousers")
+  ppe_receipts_ppe_receipts_created_byTousers                                   ppe_receipts[]                 @relation("ppe_receipts_created_byTousers")
+  ppe_receipts_ppe_receipts_updated_byTousers                                   ppe_receipts[]                 @relation("ppe_receipts_updated_byTousers")
+  safety_stats_safety_stats_created_byTousers                                   safety_stats[]                 @relation("safety_stats_created_byTousers")
+  safety_stats_safety_stats_updated_byTousers                                   safety_stats[]                 @relation("safety_stats_updated_byTousers")
+  sap_entries_sap_entries_created_byTousers                                     sap_entries[]                  @relation("sap_entries_created_byTousers")
+  sap_entries_sap_entries_updated_byTousers                                     sap_entries[]                  @relation("sap_entries_updated_byTousers")
+  shared_equipment_shared_equipment_created_byTousers                           shared_equipment[]             @relation("shared_equipment_created_byTousers")
+  shared_equipment_shared_equipment_updated_byTousers                           shared_equipment[]             @relation("shared_equipment_updated_byTousers")
+  shared_equipment_categories_shared_equipment_categories_created_byTousers     shared_equipment_categories[]  @relation("shared_equipment_categories_created_byTousers")
+  shared_equipment_categories_shared_equipment_categories_updated_byTousers     shared_equipment_categories[]  @relation("shared_equipment_categories_updated_byTousers")
+  shared_equipment_checks_shared_equipment_checks_created_byTousers             shared_equipment_checks[]      @relation("shared_equipment_checks_created_byTousers")
+  shared_equipment_checks_shared_equipment_checks_updated_byTousers             shared_equipment_checks[]      @relation("shared_equipment_checks_updated_byTousers")
+  shared_equipment_submissions_shared_equipment_submissions_created_byTousers   shared_equipment_submissions[] @relation("shared_equipment_submissions_created_byTousers")
+  shared_equipment_submissions_shared_equipment_submissions_submitted_byTousers shared_equipment_submissions[] @relation("shared_equipment_submissions_submitted_byTousers")
+  shared_equipment_submissions_shared_equipment_submissions_updated_byTousers   shared_equipment_submissions[] @relation("shared_equipment_submissions_updated_byTousers")
+  tbm_attendees_tbm_attendees_created_byTousers                                 tbm_attendees[]                @relation("tbm_attendees_created_byTousers")
+  tbm_attendees_tbm_attendees_updated_byTousers                                 tbm_attendees[]                @relation("tbm_attendees_updated_byTousers")
+  tbm_sessions_tbm_sessions_created_byTousers                                   tbm_sessions[]                 @relation("tbm_sessions_created_byTousers")
+  tbm_sessions_tbm_sessions_updated_byTousers                                   tbm_sessions[]                 @relation("tbm_sessions_updated_byTousers")
+  tech_activities_tech_activities_created_byTousers                             tech_activities[]              @relation("tech_activities_created_byTousers")
+  tech_activities_tech_activities_updated_byTousers                             tech_activities[]              @relation("tech_activities_updated_byTousers")
+  tech_doc_files_tech_doc_files_created_byTousers                               tech_doc_files[]               @relation("tech_doc_files_created_byTousers")
+  tech_doc_files_tech_doc_files_updated_byTousers                               tech_doc_files[]               @relation("tech_doc_files_updated_byTousers")
+  tech_doc_folders_tech_doc_folders_created_byTousers                           tech_doc_folders[]             @relation("tech_doc_folders_created_byTousers")
+  tech_doc_folders_tech_doc_folders_updated_byTousers                           tech_doc_folders[]             @relation("tech_doc_folders_updated_byTousers")
+  tool_categories_tool_categories_created_byTousers                             tool_categories[]              @relation("tool_categories_created_byTousers")
+  tool_categories_tool_categories_updated_byTousers                             tool_categories[]              @relation("tool_categories_updated_byTousers")
+  tool_inspection_rows_tool_inspection_rows_created_byTousers                   tool_inspection_rows[]         @relation("tool_inspection_rows_created_byTousers")
+  tool_inspection_rows_tool_inspection_rows_updated_byTousers                   tool_inspection_rows[]         @relation("tool_inspection_rows_updated_byTousers")
+  tool_inspections_tool_inspections_created_byTousers                           tool_inspections[]             @relation("tool_inspections_created_byTousers")
+  tool_inspections_tool_inspections_submitted_byTousers                         tool_inspections[]             @relation("tool_inspections_submitted_byTousers")
+  tool_inspections_tool_inspections_updated_byTousers                           tool_inspections[]             @relation("tool_inspections_updated_byTousers")
+  tool_issues_tool_issues_created_byTousers                                     tool_issues[]                  @relation("tool_issues_created_byTousers")
+  tool_issues_tool_issues_updated_byTousers                                     tool_issues[]                  @relation("tool_issues_updated_byTousers")
+  tool_receipts_tool_receipts_created_byTousers                                 tool_receipts[]                @relation("tool_receipts_created_byTousers")
+  tool_receipts_tool_receipts_updated_byTousers                                 tool_receipts[]                @relation("tool_receipts_updated_byTousers")
+  tool_template_items_tool_template_items_created_byTousers                     tool_template_items[]          @relation("tool_template_items_created_byTousers")
+  tool_template_items_tool_template_items_updated_byTousers                     tool_template_items[]          @relation("tool_template_items_updated_byTousers")
+  tool_templates_tool_templates_created_byTousers                               tool_templates[]               @relation("tool_templates_created_byTousers")
+  tool_templates_tool_templates_updated_byTousers                               tool_templates[]               @relation("tool_templates_updated_byTousers")
+  tools_tools_created_byTousers                                                 tools[]                        @relation("tools_created_byTousers")
+  tools_tools_updated_byTousers                                                 tools[]                        @relation("tools_updated_byTousers")
+  training_records_training_records_created_byTousers                           training_records[]             @relation("training_records_created_byTousers")
+  training_records_training_records_updated_byTousers                           training_records[]             @relation("training_records_updated_byTousers")
+  training_requirements_training_requirements_created_byTousers                 training_requirements[]        @relation("training_requirements_created_byTousers")
+  training_requirements_training_requirements_updated_byTousers                 training_requirements[]        @relation("training_requirements_updated_byTousers")
+  trainings_trainings_created_byTousers                                         trainings[]                    @relation("trainings_created_byTousers")
+  trainings_trainings_updated_byTousers                                         trainings[]                    @relation("trainings_updated_byTousers")
+  user_areas                                                                    user_areas[]
+  users_users_created_byTousers                                                 users?                         @relation("users_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "users_created_by_foreign")
+  other_users_users_created_byTousers                                           users[]                        @relation("users_created_byTousers")
+  users_users_updated_byTousers                                                 users?                         @relation("users_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "users_updated_by_foreign")
+  other_users_users_updated_byTousers                                           users[]                        @relation("users_updated_byTousers")
+  workers_workers_created_byTousers                                             workers[]                      @relation("workers_created_byTousers")
+  workers_workers_updated_byTousers                                             workers[]                      @relation("workers_updated_byTousers")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model workers {
+  id                                                                BigInt                   @id @default(autoincrement())
+  uid                                                               String                   @db.VarChar(255)
+  name                                                              String                   @db.VarChar(255)
+  short_name                                                        String                   @db.VarChar(255)
+  gender                                                            String                   @db.VarChar(255)
+  domicile_ring                                                     String                   @db.VarChar(255)
+  address                                                           String
+  join_date                                                         DateTime                 @db.Date
+  induction_date                                                    DateTime?                @db.Date
+  status                                                            String                   @default("Active") @db.VarChar(255)
+  end_date                                                          DateTime?                @db.Date
+  position_id                                                       BigInt
+  area_id                                                           BigInt
+  created_by                                                        BigInt?
+  updated_by                                                        BigInt?
+  deletion_reason                                                   String?
+  created_at                                                        DateTime?                @db.Timestamp(0)
+  updated_at                                                        DateTime?                @db.Timestamp(0)
+  deleted_at                                                        DateTime?                @db.Timestamp(0)
+  incident_workers                                                  incident_workers[]
+  ppe_inspection_results                                            ppe_inspection_results[]
+  ppe_inspection_workers                                            ppe_inspection_workers[]
+  ppe_issues                                                        ppe_issues[]
+  ppe_not_applicable                                                ppe_not_applicable[]
+  ppe_observations                                                  ppe_observations[]
+  ppe_receipts                                                      ppe_receipts[]
+  sap_entries                                                       sap_entries[]
+  tbm_attendees                                                     tbm_attendees[]
+  tech_activity_crew                                                tech_activity_crew[]
+  tool_inspections_tool_inspections_inspected_by_worker_idToworkers tool_inspections[]       @relation("tool_inspections_inspected_by_worker_idToworkers")
+  tool_inspections_tool_inspections_worker_idToworkers              tool_inspections[]       @relation("tool_inspections_worker_idToworkers")
+  tool_issues                                                       tool_issues[]
+  tool_receipts                                                     tool_receipts[]
+  training_records                                                  training_records[]
+  training_requirements                                             training_requirements[]
+  areas                                                             areas                    @relation(fields: [area_id], references: [id], onUpdate: NoAction, map: "workers_area_id_foreign")
+  users_workers_created_byTousers                                   users?                   @relation("workers_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "workers_created_by_foreign")
+  positions                                                         positions                @relation(fields: [position_id], references: [id], onUpdate: NoAction, map: "workers_position_id_foreign")
+  users_workers_updated_byTousers                                   users?                   @relation("workers_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "workers_updated_by_foreign")
+
+  @@index([area_id, status], map: "workers_area_id_status_index")
+}
