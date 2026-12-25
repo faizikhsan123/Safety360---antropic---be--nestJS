@@ -86,6 +86,6 @@ export const AUDITED_MODELS: Readonly<Record<string, AuditedModel>> = {
  * Tables that have a `deleted_at` column but whose Laravel model does NOT use SoftDeletes: reads are not filtered and
  * there is no restore. (`app_settings`: the column exists, the model ignores it.)
  */
-export const NOT_SOFT_DELETED: ReadonlySet<string> = new Set(['app_settings']);
+export const NOT_SOFT_DELETED: ReadonlySet<string> = new Set(['app_settings', 'safety_stats']);
 
 export const MORPH_PREFIX = 'App\\Models\\';

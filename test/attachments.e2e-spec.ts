@@ -595,12 +595,12 @@ describe('Attachments (M3)', () => {
   it('an attachment of a parent type that is not registered yet (Laravel rows of later modules) is invisible: 404', async () => {
     await ctx.prisma
       .$executeRaw`INSERT INTO attachments (attachable_type, attachable_id, disk, path, file_name, mime, size, kind, created_at, updated_at)
-      VALUES ('App\\Models\\Incident', 1, 'local', 'x/1.png', 'a.png', 'image/png', 10, 'photo', now(), now())`;
+      VALUES ('App\\Models\\Contract', 1, 'local', 'x/1.png', 'a.png', 'image/png', 10, 'photo', now(), now())`;
     const id = (await rows())[0].id;
     await fetchFile(owner, `/api/v1/attachments/${id}/file`).expect(404);
     await owner.put(`/api/v1/attachments/${id}`, { caption: 'x' }).expect(404);
     await owner.delete(`/api/v1/attachments/${id}`).expect(404);
-    await owner.get('/api/v1/attachments?filter[attachable_type]=incidents&filter[attachable_id]=1').expect(422); // not an accepted type yet
+    await owner.get('/api/v1/attachments?filter[attachable_type]=contracts&filter[attachable_id]=1').expect(422); // not an accepted type yet
   });
 
   it('request ceilings: more than one file, an extra file field, a huge Content-Length', async () => {
@@ -631,16 +631,19 @@ describe('Attachments (M3)', () => {
     const registry = app.get(AttachableRegistry);
     expect(registry.aliases().sort()).toEqual([
       'equipment',
+      'incidents',
+      'inspection-answers',
       'ppe-inspection-results',
       'ppe-issues',
       'ppe-observations',
       'ppe-receipts',
+      'tbm-sessions',
       'tech-activities',
       'training-records',
       'trainings',
       'workers',
     ]);
-    expect(registry.modules().sort()).toEqual(['activity', 'master', 'ppe', 'training']);
+    expect(registry.modules().sort()).toEqual(['activity', 'incident', 'inspection', 'master', 'ppe', 'tbm', 'training']);
     expect(() =>
       registry.register({
         alias: 'equipment',
