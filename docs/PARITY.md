@@ -402,7 +402,7 @@ Endpoints and behaviour: see README "Inspections, incidents, statistics, TBM, So
 - Blank strings become `null` before validation (Laravel `ConvertEmptyStringsToNull`), so a blank TBM topic answers `The topic field is required.`; the `Enter the topic.` regex message is unreachable, as in Laravel.
 - `confirm_repeat` accepts `true|false|1|0|"1"|"0"` only (Laravel `boolean`).
 - Incident `incident_workers` is a non-audited pivot: worker changes are written to the history by hand (`logUpdated`), as Laravel's `activity()` call does.
-- Exports (Excel / PDF of these modules) are M10. Dashboard helpers (`awaitingAcknowledgement`, `areasWithoutInspectionOn`, `rangeIncidentTypes`, `areasWithoutHours`) are M9.
+- Exports (Excel / PDF of these modules) are M10. Dashboard helpers (`awaitingAcknowledgement`, `areasWithoutInspectionOn`, `rangeIncidentTypes`, `areasWithoutHours`) were ported in M9.
 
 ### M8 unverified (needs the golden-response diff of M11)
 
@@ -419,6 +419,62 @@ Endpoints and behaviour: see README "Inspections, incidents, statistics, TBM, So
 - Input: Laravel-shaped validation everywhere (422 body), ids through `NumericIdPipe` / `toBigIntId`, no SQL built from input (`Prisma.sql` / tagged templates only), `LIKE` input escaped, uploads on `inspection-answers` limited to JPEG / PNG / WebP by magic bytes.
 - For security-reviewer: the `FOR UPDATE` raw locks and `@area-scope-exempt` comments in `src/inspections/*.service.ts`, `src/incidents/*.service.ts`, `src/tbm/tbm.service.ts`, `src/social-hr/social-hr.service.ts`; the `imagesOnly` check in `AttachmentsService.store`.
 
+## Done in M9 (dashboard)
+
+Code: `src/dashboard/` (controller, request, summary service, charts service, dates). Helpers added to existing services: `WorkInspectionsService.awaitingAcknowledgement / areasWithoutInspectionOn`, `SafetyStatisticsService.rangeIncidentTypes / areasWithoutHours`, `SharedEquipmentSubmissionsService.areasNotSubmitted`, `PpeStockService.exampleNames`, `ToolStockService.exampleNames`. Tests: `test/dashboard.e2e-spec.ts` (29 cases).
+
+### Case-to-test mapping
+
+| Laravel case | Nest test (`dashboard.e2e-spec.ts`) |
+| --- | --- |
+| DashboardPermissionTest: seeded owner and viewer pass `can:dashboard.view` | permission: both pass; 401 without session, 403 without the permission (all three routes) |
+| DashboardPermissionTest: ProductionSeeder re-grants the permission | not applicable: `PermissionsService.sync()` runs at boot and the test restores roles after each case (covered by the M1 permission tests) |
+| test_august_gas_numbers_for_the_owner | summary: August Gas numbers, fixed tile order (synthetic fixture, not the 1,605-row seeder; 111 / 95 / 16 and 63.9 are covered by the M4 and M5 golden tests) |
+| test_each_tile_equals_its_own_module_endpoint | summary: each tile equals its own module endpoint (tasks, statistics, TBM, training, PPE, inspections, incidents) |
+| test_owner_all_areas_is_the_sum_of_the_areas | summary: owner all-areas is the sum of the areas |
+| test_a_gas_only_viewer_never_sees_ic | summary: Gas-only viewer (equal to Gas, I&C filter 403 on all three routes, no I&C example leaks) |
+| test_a_month_without_hours_is_not_entered_never_zero | summary: not entered, never zero |
+| test_a_missing_previous_month_is_null_not_zero | summary: meta + previous (tasks previous null, tbm previous 1) |
+| test_sections_without_the_module_permission_are_omitted | summary: omits a section the role may not view |
+| test_it_requires_a_session_and_validates_the_filters | summary: validation (area, order, future end, 367 / 366 days, one-sided range, format, impossible date, defaults) + permission 401 |
+| test_attention_rows_follow_the_rules | needs attention: red first, <= 3 examples, count > 0 |
+| test_monthly_reminders_show_only_in_the_last_seven_days | needs attention: reminders last 7 days, current month not range |
+| test_ppe_inspection_reminder_is_for_the_last_fourteen_days | needs attention: PPE inspection reminder 14 days |
+| test_todays_inspection_row_is_for_weekdays_only | needs attention: weekday + published template |
+| test_the_cache_key_varies_per_user_area_and_period | cache: keys differ per user, area set, range, area filter; revision bump |
+| test_daily_tiles_count_exactly_the_days... | summary: daily tiles exact per day, incidents per month touched |
+| test_tasks_inspections_and_ppe_follow_the_days_of_the_range | covered by the daily / equals-endpoint cases (PPE and inspections only through the empty-data path) |
+| test_monthly_tiles_use_the_months_touched_and_say_so_in_basis | summary: monthly basis (exact true / false) |
+| test_the_default_range_is_the_month_so_far_and_links_say_when_they_are_approximate | summary: approximate links |
+| test_two_ranges_do_not_share_a_cache_entry / test_the_response_is_cached_for_a_short_time | cache: two ranges; repeated request served from cache until revision change or 90 s expiry |
+| test_the_query_count_stays_small (65 / 12) | query count (summary owner + viewer <= 65; three charts <= 12) |
+| DashboardChartsTest: technical boundaries, bucket thresholds, month clipping, split equals trend + tile | charts: boundaries and zero fill; bucket day / week / month; split equals trend and tile |
+| DashboardChartsTest: safety six types, equals monthly statistics, deleted not counted | charts: six types with boundaries and soft delete; equals the monthly statistics chart |
+| DashboardChartsTest: sections follow permissions, Gas viewer, validation, cache refresh | charts: only `meta` without permission; Gas viewer; validation; technical write refreshes through the analytics revision |
+
+### M9 deviations and open items
+
+- The 63.9 % training figure, the 111-task August numbers and the 1,605-row seeders are not rebuilt in the dashboard spec (synthetic fixture); the equality tile = module endpoint is tested, and the module goldens live in the M4 / M5 specs.
+- Tests that need a role without one permission delete the role's `role_has_permissions` row and reset the in-process permission cache (Laravel gave direct permissions to a user; Nest has none by design). `PermissionsService.sync()` restores them after each case.
+- `PrismaService` now passes `log: [{ emit: 'event', level: 'query' }]` so tests can count queries; with no listener it costs nothing.
+- `generated_at` is built as `YYYY-MM-DDTHH:mm:ss+07:00` (Carbon `toIso8601String()` in Asia/Jakarta).
+- Examples of "PPE below / out of stock" and "tools below minimum" are ordered by the database (`ORDER BY name, size`), as in Laravel.
+- Needs-attention "tool inspection not submitted" runs the whole tool-inspection board (about 8 queries) in the last 7 days of the month, like Laravel; the cap still holds (61 for a viewer in that week).
+
+### M9 unverified (needs the golden-response diff of M11)
+
+- Key order and exact numeric typing (e.g. `delta` rounding, `percent` floats) of the summary payload follow the Laravel source, not a captured response.
+- `link.query` is an empty JSON object `{}` like PHP's `(object) []`; not diffed against a live response.
+- Collation of the example ordering assumes the same database collation as Laravel.
+
+### Security self-review (M9)
+
+- Authorization: all three routes have `@RequirePermission('dashboard.view')` and the heavy-read limiter; each section is additionally gated by its module permission (read from the role, 60 s process cache) and left out, not 403.
+- Area scope: every composed service scopes through `visibleTo` / `scopedWhere`; the dashboard's own area list is `visibleTo(user, 'id')`; `filter[area_id]` of an unreachable area is 403 before any data is read; examples never include another area (tested).
+- Cache: the key holds the user id, the owner flag, the sorted area ids and the permission flags, read fresh per request; no request data is stored besides the keyed result. Cached JSON holds no secrets.
+- Input: a strict validator (422), ids through `existsIn` + integer rules, ranges capped at 366 days, raw SQL only through tagged templates.
+- For security-reviewer: `src/dashboard/dashboard.service.ts` (cache key and `build`), the `exampleNames` raw SQL in the two stock services, and `areasNotSubmitted`.
+
 ## Still to port
 
 | Milestone                                                                        | Endpoint families (Laravel controllers)                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Laravel tests to port                                                                                                                                                                    |
@@ -430,7 +486,7 @@ Endpoints and behaviour: see README "Inspections, incidents, statistics, TBM, So
 | ~~M6 PPE~~ (done, see below)                                                     | `Ppe*Controller` (items, categories, stock, receipts, issues, distribution, inspections, observations, check types)                                                                                                                                                                                                                                                                                                                                                                             | PpeInventoryTest, PpeDistributionTest, PpeInspectionTest, PpeObservationTest, EquipmentPpeTest, RelatedEquipmentPpeSeederTest                                                            |
 | ~~M7 tools + shared equipment~~ (done, see above)                                | `Tool*Controller` (catalog, templates, stock, receipts, issues, inspections), `SharedEquipment*Controller` (+ categories, submissions)                                                                                                                                                                                                                                                                                                                                                          | ToolCatalogTest, ToolStockTest, ToolInspectionTest, ToolSeederTest, SharedEquipment*Test                                                                                                 |
 | ~~M8 inspections, incidents, statistics, TBM, social-hr, SAP~~ (done, see above) | `ChecklistTemplateController`, work inspections, `IncidentController`, `SafetyStatisticsController`, `TbmSessionController`, `SocialHrController`, SAP entries                                                                                                                                                                                                                                                                                                                                  | WorkInspectionTest, ChecklistTemplateTest, IncidentStatisticsTest, TbmSessionTest, SocialHrTest, RelatedPeopleTest                                                                       |
-| M9 dashboard                                                                     | `DashboardController` (summary + charts), revision cache, query-count caps                                                                                                                                                                                                                                                                                                                                                                                                                      | DashboardSummaryTest, DashboardChartsTest, DashboardPermissionTest                                                                                                                       |
+| ~~M9 dashboard~~ (done, see above)                                               | `DashboardController` (summary + charts), revision cache, query-count caps                                                                                                     | DashboardSummaryTest, DashboardChartsTest, DashboardPermissionTest |
 | M10 exports + Tech Docs                                                          | `ExportController` (~23 entities, ExcelJS xlsx cap 20,000, Puppeteer PDF cap 1,000), `TechDocController`, `TechDocFolderController`, `TechDocFileController` (+ `GET api/v1/tech-docs/files/{id}/download\|preview`)                                                                                                                                                                                                                                                                            | ExportTest, TechDocTest                                                                                                                                                                  |
 | M11 hardening                                                                    | golden-response diff against Laravel, load test, security review, runbook, cut-over script (users copy, cache/session cleanup)                                                                                                                                                                                                                                                                                                                                                                  | all                                                                                                                                                                                      |
 
