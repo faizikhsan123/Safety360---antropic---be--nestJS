@@ -1,10 +1,10 @@
 # SAFETY360 API (NestJS)
 
-NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M5**: M0 (scaffold, database
+NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M6**: M0 (scaffold, database
 copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes) plus users, roles / permissions, area
 scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser), plus (M2) the
 soft-delete / blame / audit-log layer, document numbering, idempotency keys, settings, meta lists, the 13 master-data families
-and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history, plus (M5) training requirements, training records and the training pages. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
+and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history, plus (M5) training requirements, training records and the training pages, plus (M6) PPE (inspections, observations, stock, issues, receipts, cards). Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
 
 Stack: Node.js 24 + npm, NestJS 11 (Express), TypeScript strict, Prisma 7 (`@prisma/adapter-pg`), Better Auth with
 `@thallesp/nestjs-better-auth`, PostgreSQL, class-validator, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/swagger`,
@@ -219,6 +219,22 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
 - Replace rule (a done / scheduled record soft-deletes older scheduled / waiting ones) runs in one transaction under a worker row lock. K83 (a training's validity change recomputes expiry dates) lives in `master.defs.ts` and is tested through the records API.
 - **Env / migrations**: none. Only the unique-violation map gained `training_requirements_worker_unique`.
 
+### PPE (M6)
+
+- **Routes** (`src/ppe/`; permission module `ppe.*`; writes also CSRF; every list, stat, detail and write is area scoped, another area's record is a 404, a write for an area the user lacks is a 403):
+  - Inspections: `GET /ppe-inspections` (`{data, meta}`, no `links`), `GET /ppe-inspections/results` (heavy-read limiter), `GET /ppe-inspections/options`, `POST /ppe-inspections` (create limiter, 201 + matrix, idempotent per area / month),
+    `GET /ppe-inspections/:id[?compare=1]` (heavy-read limiter), `PATCH /:id/cells/:cellId` (optimistic `version`, 409 when stale), `POST /:id/all-good`, `POST /:id/complete` (422 with `errors.cells` + `pending_cells`), `POST /:id/reopen` (body `{reason}`).
+  - Observations: `GET|POST /ppe-observations`, `GET /ppe-observations/stats`, `GET|PUT|DELETE /:id` (delete body `{reason}`, min 5), `POST /:id/restore`, `DELETE /:id/force` (body `{reason}`, 409 until soft-deleted). Only the owner sees deleted ones (`filter[trashed]=only|with`).
+  - Stock: `GET /ppe-stock` (cards per item / size + top-level `summary`), `GET /ppe-ledger`; receipts `POST /ppe-receipts` (Idempotency-Key, no throttle), `GET|PUT|DELETE /:id`, `POST /:id/restore`, `DELETE /:id/force`;
+    issues `GET /ppe-issues/context`, `POST /ppe-issues` (create limiter + Idempotency-Key), `GET|PUT|DELETE /ppe-issues/:id` (PUT = reason / note only, DELETE is always 422 "final").
+  - Distribution: `GET /ppe-distribution`, `GET /workers/:id/ppe-card`, `PUT|DELETE /workers/:id/ppe-not-applicable/:itemId`.
+  - Attachments registered: `ppe-observations`, `ppe-issues` (writes only while the worker is Active), `ppe-receipts`, `ppe-inspection-results` (writes only while the inspection is a Draft; the write shares the inspection row lock with Complete / Reopen through the new `lockForWrite` registry hook, 409 when it lost the race).
+    Change history subjects: `ppe-observations`, `ppe-inspections` (+ `cell` children), `ppe-inspection-results`, `ppe-issues`, `ppe-receipts`, `ppe-not-applicable`.
+- **Balance is never stored**: `received (not deleted) - issued` per area / item / size from one set-based query (`PpeStockService`). Receipts, issues and their edits run in one transaction holding `pg_advisory_xact_lock(360100)` (transaction-level, PgBouncer-safe) plus row locks on the worker and the item, so two parallel Outs cannot both pass the balance check.
+  An Out above the balance needs an `excess_reason` (copied into the note); that is the only way a balance goes negative. Like Laravel, editing / deleting a receipt is NOT refused when it would push a balance negative.
+- **Env / migrations**: none (existing `THROTTLE_CREATE_PER_MINUTE`, `THROTTLE_HEAVY_PER_MINUTE`). The 409 error body now keeps a machine `code` when the thrown error has one (`possible_duplicate` for a repeated PPE Out).
+- Dashboard hooks ported for M9: `PpeObservationsService.monthlyTrend / rangeRates`, `PpeInspectionService.areasNotCompleted`.
+
 ### Attachments and private storage (M3)
 
 - **Routes** (all behind the session; `POST/PUT/DELETE` also CSRF): `GET /api/v1/attachments?filter[attachable_type]&filter[attachable_id]`,
@@ -226,7 +242,7 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
   `PUT /api/v1/attachments/:id`, `DELETE /api/v1/attachments/:id` (soft), `GET /api/v1/attachments/:id/file` (stream). The session cookie
   authenticates the stream, so a plain `<img src>` works; there is no signed URL (Laravel K62).
 - **Registry** (`src/attachments/attachable.registry.ts`): alias -> morph class (`App\Models\Equipment`, kept so Laravel rows work), table, permission
-  module, storage folder, area scoping, optional `areaIdOf` / `canEdit`. Wired today: `equipment`, `workers`, `trainings`, `tech-activities` (M4). A later milestone calls
+  module, storage folder, area scoping, optional `areaIdOf` / `canEdit`. Wired today: `equipment`, `workers`, `trainings`, `tech-activities` (M4), `training-records` (M5), `ppe-observations`, `ppe-issues`, `ppe-receipts`, `ppe-inspection-results` (M6). A later milestone calls
   `registry.register({...})` (or adds a line to `BUILT_IN`) for its parent: incidents, inspection-answers, ppe-*, training-records, tech-activities,
   tbm-sessions. Attachments of a type that is not registered yet are invisible (404 / not listable) until then.
 - **Access**: always through the parent. view = `<module>.view` + parent visible, write = `<module>.update` + parent visible and not deleted; other

@@ -629,8 +629,18 @@ describe('Attachments (M3)', () => {
 
   it('the registry: later milestones register their parent; duplicates are refused', () => {
     const registry = app.get(AttachableRegistry);
-    expect(registry.aliases().sort()).toEqual(['equipment', 'tech-activities', 'training-records', 'trainings', 'workers']);
-    expect(registry.modules().sort()).toEqual(['activity', 'master', 'training']);
+    expect(registry.aliases().sort()).toEqual([
+      'equipment',
+      'ppe-inspection-results',
+      'ppe-issues',
+      'ppe-observations',
+      'ppe-receipts',
+      'tech-activities',
+      'training-records',
+      'trainings',
+      'workers',
+    ]);
+    expect(registry.modules().sort()).toEqual(['activity', 'master', 'ppe', 'training']);
     expect(() =>
       registry.register({
         alias: 'equipment',
