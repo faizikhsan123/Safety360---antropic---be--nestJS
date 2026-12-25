@@ -46,6 +46,8 @@ export const AUDIT_SUBJECTS: Readonly<Record<string, AuditSubject>> = {
     permission: 'master.view',
     children: [['ppe_criteria', 'PpeCriterion', 'ppe_check_type_id', 'criterion']],
   },
+  // M5: area scoped through the record's worker (TrainingRecord::scopeVisibleTo)
+  'training-records': { table: 'training_records', subject: 'TrainingRecord', permission: 'training.view' },
   'tech-activities': { table: 'tech_activities', subject: 'TechActivity', permission: 'activity.view' },
   users: { table: 'auth_user', subject: 'User', permission: 'user.manage' },
 };

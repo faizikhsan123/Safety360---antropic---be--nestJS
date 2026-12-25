@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { AreaUser } from '../areas/area-access.service';
 
 /**
  * One record type that accepts attachments (Laravel config `safety360.attachables`). A later milestone registers its parent
@@ -17,6 +18,11 @@ export interface Attachable {
   folder: string;
   /** Parent has area_id (AreaScoped): visibility goes through AreaAccessService. */
   areaScoped: boolean;
+  /**
+   * Visibility of a parent that has no `area_id` of its own (Laravel `scopeVisibleTo`, e.g. a training record follows its worker):
+   * a Prisma `where` fragment AND-ed into the parent lookup (`{}` for the owner). Wins over `areaScoped`.
+   */
+  visibleWhere?(user: AreaUser): Promise<Record<string, unknown>> | Record<string, unknown>;
   /** Area id used for the storage folder when it is not the parent's own `area_id` (Laravel `attachmentAreaId`). */
   areaIdOf?(row: Record<string, unknown>): Promise<bigint | null> | bigint | null;
   /** Laravel `canEditAttachments`: false => 422 "This record is read-only." */

@@ -41,6 +41,8 @@ export const UNIQUE_CONSTRAINTS: Readonly<Record<string, { field: string; messag
   auth_user_email_lower_unique: { field: 'email', message: 'Email already used by another account' },
   auth_user_pkey: { field: 'id', message: 'The id has already been taken.' },
   ...masterUniqueConstraints(),
+  // M5: two parallel requests adding the same worker exception (Laravel `storeException` answers the same text on `training_id`)
+  training_requirements_worker_unique: { field: 'training_id', message: 'This worker already has an exception for this training.' },
 };
 
 interface Found {

@@ -92,7 +92,11 @@ export class AttachmentsService {
       key === null
         ? null
         : await delegate.findFirst({
-            where: def.areaScoped ? { ...trashed, AND: [{ id: key }, await this.areas.visibleTo(user)] } : { ...trashed, id: key },
+            where: def.visibleWhere
+              ? { ...trashed, AND: [{ id: key }, await def.visibleWhere(user)] }
+              : def.areaScoped
+                ? { ...trashed, AND: [{ id: key }, await this.areas.visibleTo(user)] }
+                : { ...trashed, id: key },
           });
     if (!row) throw this.notFound(def.morphClass.split('\\').pop() ?? def.table, id);
     if (write && def.canEdit && !def.canEdit(row)) throw new HttpException({ message: 'This record is read-only.' }, 422);
