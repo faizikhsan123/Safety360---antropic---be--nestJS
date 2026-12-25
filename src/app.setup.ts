@@ -16,6 +16,8 @@ export function configureApp(app: INestApplication): void {
   const express = app.getHttpAdapter().getInstance() as import('express').Express;
   if (env.trustProxy) express.set('trust proxy', 1);
   express.disable('x-powered-by');
+  // Laravel / PHP query strings: filter[search]=x and sort=-name need the nested (qs) parser; Express 5 defaults to the flat one.
+  express.set('query parser', 'extended');
 
   // Strict headers for the API; Swagger UI needs inline scripts/styles, so /docs/api gets a looser policy.
   const apiHelmet = helmet({

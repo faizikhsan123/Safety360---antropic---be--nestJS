@@ -1,0 +1,228 @@
+import { isEmail } from 'class-validator';
+import { HttpException } from '@nestjs/common';
+import { summarize } from './validation-factory';
+
+/**
+ * A small port of Laravel's validator for the FormRequests that class-validator cannot express faithfully
+ * (confirmed, different, requiredIf, unique / exists, wildcard `field.*`, Password::defaults()).
+ * Semantics kept from Laravel:
+ *  - rules run in the order given and ALL failures are reported, except that a failed `required` stops the field;
+ *  - a missing key skips every non-implicit rule (`sometimes` semantics for absent keys);
+ *  - `nullable` + null skips the field; null without `nullable` is still validated (`string` fails on null);
+ *  - messages are looked up as `<path>.<rule>` then `<rule key with *>.<rule>`, else Laravel's English text;
+ *  - the same message is never listed twice for a field (MessageBag::add dedupe).
+ */
+export type Input = Record<string, unknown>;
+export type Errors = Record<string, string[]>;
+export type Messages = Record<string, string>;
+
+export interface RuleContext {
+  /** Concrete dotted path being validated, e.g. `area_ids.0`. */
+  path: string;
+  input: Input;
+  /** Looks up a custom message for a rule of this field. */
+  message(rule: string, fallback: string): string;
+}
+
+/** Returns the failure message(s) or null/undefined when the value passes. */
+export type RuleFn = ((
+  value: unknown,
+  ctx: RuleContext,
+) => string | string[] | null | undefined | Promise<string | string[] | null | undefined>) & {
+  implicit?: boolean;
+};
+export type Rule = string | RuleFn;
+export type Spec = Record<string, Rule[]>;
+
+export const attributeName = (path: string): string => path.replace(/_/g, ' ');
+
+const isBlank = (value: unknown): boolean =>
+  value === null ||
+  value === undefined ||
+  (typeof value === 'string' && value.trim() === '') ||
+  (Array.isArray(value) && value.length === 0);
+
+export const getPath = (input: unknown, path: string): { present: boolean; value: unknown } => {
+  let current: unknown = input;
+  for (const segment of path.split('.')) {
+    if (current === null || typeof current !== 'object' || !Object.prototype.hasOwnProperty.call(current, segment)) {
+      return { present: false, value: undefined };
+    }
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return { present: true, value: current };
+};
+
+/** Expands `a.*.b` against the input into concrete paths. */
+function expand(input: Input, pattern: string): string[] {
+  const parts = pattern.split('.');
+  let paths = [''];
+  for (const part of parts) {
+    const next: string[] = [];
+    for (const base of paths) {
+      if (part !== '*') {
+        next.push(base === '' ? part : `${base}.${part}`);
+        continue;
+      }
+      const { value } = getPath(input, base);
+      if (Array.isArray(value)) value.forEach((_, i) => next.push(`${base}.${i}`));
+    }
+    paths = next;
+  }
+  return paths;
+}
+
+export function requiredIf(condition: (input: Input) => boolean): RuleFn {
+  const rule: RuleFn = (value, ctx) =>
+    condition(ctx.input) && isBlank(value) ? ctx.message('required', `The ${attributeName(ctx.path)} field is required.`) : null;
+  rule.implicit = true;
+  return rule;
+}
+
+const looseEqual = (a: unknown, b: unknown): boolean => String(a) === String(b);
+const length = (value: unknown): number | null =>
+  typeof value === 'string' ? [...value].length : Array.isArray(value) ? value.length : null;
+
+function builtIn(name: string, arg: string | undefined, value: unknown, ctx: RuleContext, spec: string): string | null {
+  const attr = attributeName(ctx.path);
+  const msg = (rule: string, fallback: string) => ctx.message(rule, fallback);
+  switch (name) {
+    case 'string':
+      return typeof value === 'string' ? null : msg('string', `The ${attr} field must be a string.`);
+    case 'email':
+      return typeof value === 'string' && isEmail(value) ? null : msg('email', `The ${attr} field must be a valid email address.`);
+    case 'array':
+      return Array.isArray(value) ? null : msg('array', `The ${attr} field must be an array.`);
+    case 'integer':
+      return (typeof value === 'number' && Number.isInteger(value)) || (typeof value === 'string' && /^[+-]?(0|[1-9]\d*)$/.test(value))
+        ? null
+        : msg('integer', `The ${attr} field must be an integer.`);
+    case 'boolean':
+      return [true, false, 0, 1, '0', '1'].includes(value as never) ? null : msg('boolean', `The ${attr} field must be true or false.`);
+    case 'max': {
+      const n = Number(arg);
+      const len = length(value);
+      if (len === null || len <= n) return null;
+      return msg(
+        'max',
+        Array.isArray(value)
+          ? `The ${attr} field must not have more than ${n} items.`
+          : `The ${attr} field must not be greater than ${n} characters.`,
+      );
+    }
+    case 'min': {
+      const n = Number(arg);
+      const len = length(value);
+      if (len === null || len >= n) return null;
+      return msg(
+        'min',
+        Array.isArray(value) ? `The ${attr} field must have at least ${n} items.` : `The ${attr} field must be at least ${n} characters.`,
+      );
+    }
+    case 'confirmed': {
+      const other = getPath(ctx.input, `${ctx.path}_confirmation`).value;
+      return other !== undefined && other !== null && other === value
+        ? null
+        : msg('confirmed', `The ${attr} field confirmation does not match.`);
+    }
+    case 'different': {
+      const { present, value: other } = getPath(ctx.input, arg ?? '');
+      // Laravel: an absent other field also fails `different`
+      return !present || other === value ? msg('different', `The ${attr} field and ${attributeName(arg ?? '')} must be different.`) : null;
+    }
+    case 'distinct': {
+      const siblingPath = ctx.path.replace(/\.\d+$/, '');
+      const index = Number(ctx.path.slice(siblingPath.length + 1));
+      const siblings = getPath(ctx.input, siblingPath).value;
+      if (!Array.isArray(siblings) || Number.isNaN(index)) return null;
+      return siblings.some((other, i) => i !== index && looseEqual(other, value))
+        ? msg('distinct', `The ${attr} field has a duplicate value.`)
+        : null;
+    }
+    default:
+      throw new Error(`Unknown validation rule "${spec}"`);
+  }
+}
+
+/** Runs the spec against the input and returns Laravel-shaped errors (empty object when valid). */
+export async function check(input: Input, spec: Spec, messages: Messages = {}): Promise<Errors> {
+  const errors: Errors = {};
+  const add = (path: string, message: string | string[]) => {
+    for (const text of Array.isArray(message) ? message : [message]) {
+      const list = (errors[path] ??= []);
+      if (!list.includes(text)) list.push(text);
+    }
+  };
+
+  for (const [pattern, rules] of Object.entries(spec)) {
+    for (const path of expand(input, pattern)) {
+      const { present, value } = getPath(input, path);
+      const ctx: RuleContext = {
+        path,
+        input,
+        message: (rule, fallback) => messages[`${path}.${rule}`] ?? messages[`${pattern}.${rule}`] ?? fallback,
+      };
+      const names = rules.filter((r): r is string => typeof r === 'string');
+      if (names.includes('sometimes') && !present) continue;
+      if (names.includes('nullable') && present && value === null) continue;
+
+      for (const rule of rules) {
+        const implicit = typeof rule === 'string' ? rule === 'required' : rule.implicit === true;
+        if (!implicit && !present) continue;
+
+        let result: string | string[] | null | undefined;
+        if (typeof rule === 'function') result = await rule(value, ctx);
+        else {
+          const [name, arg] = [rule.split(':')[0], rule.includes(':') ? rule.slice(rule.indexOf(':') + 1) : undefined];
+          if (name === 'sometimes' || name === 'nullable') continue;
+          result =
+            name === 'required'
+              ? isBlank(value)
+                ? ctx.message('required', `The ${attributeName(path)} field is required.`)
+                : null
+              : builtIn(name, arg, value, ctx, rule);
+        }
+        if (result && (!Array.isArray(result) || result.length > 0)) {
+          add(path, result);
+          if (implicit) break; // a failed implicit rule (required) stops the field
+        }
+      }
+    }
+  }
+  return errors;
+}
+
+/** `check`, throwing the 422 `{message, errors}` exception on failure. */
+export async function validate(input: unknown, spec: Spec, messages: Messages = {}): Promise<void> {
+  const body = input !== null && typeof input === 'object' && !Array.isArray(input) ? (input as Input) : {};
+  const errors = await check(body, spec, messages);
+  if (Object.keys(errors).length > 0) throw new HttpException({ message: summarize(errors), errors }, 422);
+}
+
+/** Password::min(8)->letters()->numbers() (K17) with the prototype wording of PasswordMessages. */
+export function passwordDefaults(): RuleFn {
+  return (value, ctx) => {
+    if (typeof value !== 'string') return null; // `string` reports the type error
+    const out: string[] = [];
+    if ([...value].length < 8) out.push(ctx.message('min', `The ${attributeName(ctx.path)} field must be at least 8 characters.`));
+    if (!/\p{L}/u.test(value))
+      out.push(ctx.message('password.letters', `The ${attributeName(ctx.path)} field must contain at least one letter.`));
+    if (!/\p{N}/u.test(value))
+      out.push(ctx.message('password.numbers', `The ${attributeName(ctx.path)} field must contain at least one number.`));
+    return out;
+  };
+}
+
+/** The wording of Laravel's PasswordMessages::all() for a `password` field. */
+export const PASSWORD_MESSAGES: Messages = {
+  'password.min': 'At least 8 characters',
+  'password.password.letters': 'Combine letters and numbers',
+  'password.password.numbers': 'Combine letters and numbers',
+  'password.confirmed': 'Does not match the new password',
+};
+
+/** Laravel `$request->boolean($key, $default)` after validation. */
+export function boolInput(value: unknown, fallback: boolean): boolean {
+  if (value === undefined || value === null) return fallback;
+  return [true, 1, '1', 'true', 'on', 'yes'].includes(value as never);
+}

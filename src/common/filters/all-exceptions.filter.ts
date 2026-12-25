@@ -1,6 +1,8 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { ThrottlerException } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
+import { summarize } from '../validation/validation-factory';
+import { uniqueViolationErrors } from './unique-violation';
 
 /** Laravel's JSON error bodies. Everything the SPA sees goes through here. */
 @Catch()
@@ -24,6 +26,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (exception instanceof ThrottlerException) {
       return { status: 429, body: { message: 'Too Many Attempts.' } };
     }
+    const unique = uniqueViolationErrors(exception);
+    if (unique) return { status: 422, body: { message: summarize(unique), errors: unique } }; // P2002 / pg 23505
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
       const response = exception.getResponse();
@@ -32,7 +36,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         case 401:
           return { status, body: { message: 'Unauthenticated.' } };
         case 403:
-          return { status, body: { message: this.text(payload.message) ?? 'This action is unauthorized.' } };
+          return { status, body: { message: this.unauthorizedText(payload.message) } };
         case 404: {
           const generic = typeof payload.message === 'string' && payload.message.startsWith('Cannot ');
           const message =
@@ -54,6 +58,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return { status: 400, body: { message: 'Malformed request body.' } };
     }
     return { status: 500, body: { message: 'Server Error' } };
+  }
+
+  /** Nest's default 403 text is "Forbidden"; Laravel's is "This action is unauthorized." (custom messages pass through). */
+  private unauthorizedText(value: unknown): string {
+    const text = this.text(value);
+    return text === undefined || text === 'Forbidden' ? 'This action is unauthorized.' : text;
   }
 
   private text(value: unknown): string | undefined {
