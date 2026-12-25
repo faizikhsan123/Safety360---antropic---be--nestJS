@@ -1,8 +1,9 @@
 # SAFETY360 API (NestJS)
 
-NestJS port of the Laravel `../backend` (the reference oracle). This repository is **milestone M0**: scaffold, database
-copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes, tests. No domain endpoints yet
-(see [docs/PARITY.md](docs/PARITY.md) for what is still to port).
+NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M1**: M0 (scaffold, database
+copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes) plus users, roles / permissions, area
+scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser). Everything else
+is still to port (see [docs/PARITY.md](docs/PARITY.md)).
 
 Stack: Node.js 24 + npm, NestJS 11 (Express), TypeScript strict, Prisma 7 (`@prisma/adapter-pg`), Better Auth with
 `@thallesp/nestjs-better-auth`, PostgreSQL, class-validator, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/swagger`,
@@ -71,6 +72,13 @@ ignores), so they are preserved by **never letting Prisma manage migrations** an
 | `BETTER_AUTH_URL` | Public base URL of this API. |
 | `FRONTEND_ORIGIN` | The single CORS-allowed origin (default `http://localhost:5173`). |
 | `TRUST_PROXY` | `true` behind a reverse proxy so the login throttle sees the real IP. |
+| `FRONTEND_URL` | React app URL used in the reset-password email link (default `http://localhost:5173`). |
+| `THROTTLE_API_PER_MINUTE` | Requests / minute / signed-in user on `/api/v1` (default 120, Laravel's `api` limiter). |
+| `THROTTLE_ACCOUNT_UPDATES_PER_MINUTE` | `PUT /me` + `PUT /me/password` budget per user (default 6). |
+| `THROTTLE_PASSWORD_RESET_PER_MINUTE` | `POST /forgot-password` + `/reset-password` budget per IP (default 6). |
+| `MAIL_MAILER` | `log` (default: render with Nodemailer, log it; the body is logged outside production only) or `smtp`. |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION` (`none`/`tls`/`ssl`), `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport (host required for `smtp`). |
+| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | Sender of every mail. |
 
 ## Commands
 
@@ -82,6 +90,7 @@ npm run typecheck       # tsc --noEmit
 npm test                # jest (unit + e2e) against safety360_nest_test, runs in band
 npm run db:seed         # dev owner
 npm run db:check-indexes
+npm run db:apply-nest-sql  # applies prisma/sql/nest-owned/*.sql to the DB in .env (add `-- --test` for .env.test); idempotent
 docker compose up --build   # API + Postgres (see docker-compose.yml; needs POSTGRES_PASSWORD, BETTER_AUTH_SECRET)
 ```
 
@@ -95,7 +104,31 @@ needs Node >= 24.9). Docs: `http://localhost:8004/docs/api` (JSON at `/docs/api.
   and the frontend's `api.ts`).
 - **Better Auth** stores identity + sessions in its own tables with integer ids (`generateId: "serial"`). Its HTTP handler is
   **not mounted** (`disableControllers`); the facade calls `auth.api.*` server-side so Laravel's contract (and our throttle)
-  cannot be bypassed. Authorization (permissions, area scoping) will live in our own guard (M1), not in Better Auth.
+  cannot be bypassed. Authorization (permissions, area scoping) lives in our own guards, not in Better Auth.
+- **Guard order** (Laravel middleware order): CSRF (419) -> SessionGuard (401) -> EnsureUserIsActiveGuard (401, signs out and
+  deletes every session of a deactivated / soft-deleted account) -> AppThrottlerGuard (429 + Retry-After) -> PermissionsGuard
+  (403); the validation pipe runs after the guards, so an unauthorised request gets 403 before 422, as in Laravel.
+- **RBAC**: `src/auth/permissions.ts` mirrors `app/Support/Permissions.php` (13 modules x view/create/update/delete + `user.manage`,
+  `techdoc.view`, `techdoc.manage` = 55; owner holds all 55 through its role, viewer every `*.view` except `user.view`). At boot
+  `PermissionsService` syncs the spatie tables (`roles`, `permissions`, `role_has_permissions`, guard `web`), which are the source
+  of truth for role -> permissions (60 s in-process cache). There is no owner bypass: an unknown permission is denied for everyone.
+  Routes declare `@RequirePermission('x.y')` or `@RequireGate('update-profile')`; a test lists every registered route and fails when
+  a non-public route declares neither (except the allow-listed own-account routes). The user -> role link is `auth_user.role`
+  (`model_has_roles` is not written; the cut-over script must generate it).
+- **Area scoping**: `AreaAccessService` (`areaIds`, `canAccess`, `authorize` -> 403, `visibleTo(user)` -> Prisma `where` fragment,
+  `findVisibleOrFail` -> 404 with Laravel's model message). `test/architecture/area-scope.spec.ts` scans `src/` and fails when a file
+  touches a table that has an `area_id` column without using these helpers (or an `@area-scope-exempt: reason` comment).
+- **Limiters** (`src/common/http/limiters.ts`, in-memory, single process): `api` 120/min/user (all authenticated routes), `login`
+  30/min/IP, `password-reset` 6/min/IP (forgot + reset share one bucket), `account-update` 6/min/user (PUT /me + PUT /me/password
+  share one bucket). Opt in with `@Limiter('name')`. Behind several processes these need a shared store (see PARITY).
+- **Mail**: `MailService` (Nodemailer). `MAIL_MAILER=log` renders the message and logs it (body only outside production);
+  `smtp` sends. The reset link carries a 256-bit random token stored bcrypt-hashed in `password_reset_tokens` (60 min, one row
+  per email, 60 s resend throttle, compare-and-delete inside the password transaction, only the owner account can reset).
+- **List helpers**: `src/common/pagination/paginator.ts` (Laravel `LengthAwarePaginator` + UrlWindow, `{data,links,meta}`) and
+  `src/common/query/list-query.ts` (`filter[x]`, `sort=-field`, `per_page` max 100, `page`, with allow-lists; unknown -> 400 with
+  spatie's message). Express uses the `extended` query parser so `filter[search]` arrives as an object.
+- **Unique violations**: Prisma P2002, P2010 (pg 23505) and raw pg 23505 become 422 `{message, errors}` (registry
+  `UNIQUE_CONSTRAINTS` for custom wording, fallback "The <field> has already been taken.").
 - **Sessions**: cookie `s360.session_token` (httpOnly, SameSite=Lax, secure in production), 120 min idle, sliding.
 - **CSRF**: `GET /sanctum/csrf-cookie` sets a readable `XSRF-TOKEN` (signed double-submit token). Every non-GET must echo it
   in `X-XSRF-TOKEN` (axios `withXSRFToken` does) or the answer is `419 {"message":"CSRF token mismatch."}`.
@@ -103,8 +136,8 @@ needs Node >= 24.9). Docs: `http://localhost:8004/docs/api` (JSON at `/docs/api.
   hashes work unchanged and a Laravel rollback can still read new hashes.
 - **Login throttle** (port of `LoginRequest`/`LoginThrottle`): 5 failures per email+IP => 429 with `retry_after` for 60 s;
   20 failures per account/hour => 15 min lock; the 180-day `s360_device` cookie skips the per-account lock; `POST /login`
-  is also limited to 30/min per IP. Counters are in Postgres (`nest_rate_limits`). Not yet ported: clearing after a password
-  reset (needs `/reset-password`, M1).
+  is also limited to 30/min per IP. Counters are in Postgres (`nest_rate_limits`; expired rows are purged at boot and every
+  10 minutes). A successful password reset clears the account and email + IP counters and locks, like Laravel.
 - **Errors**: one global filter + `ValidationPipe` factory produce Laravel bodies: 422 `{message, errors:{field:[..]}}` with
   dotted keys and "(and N more errors)", 401 `{message:"Unauthenticated."}`, 403, 404 `The route x could not be found.`,
   419, 429 (`Too Many Attempts.` or the lockout body + `Retry-After`), 500 `Server Error`.
@@ -127,11 +160,11 @@ plan says Prisma 7, and `@prisma/client` latest is 7.10.1). `@nestjs/swagger@11`
 
 ## Parity-trap checklist (from the migration plan; tick off as milestones land)
 
-- [ ] 422 bodies `{message, errors:{field:[msgs]}}` with dotted nested keys; Laravel message wording per rule.
-- [ ] Success `{data}`; lists `{data, links:{first,last,prev,next}, meta:{current_page,from,last_page,links[],path,per_page,to,total}}`.
-- [ ] Query conventions `filter[x]`, `sort=-field`, `include`, `per_page`, `page` with per-endpoint allow-lists.
-- [ ] Out-of-area record => 404 (not 403); mutations by a viewer => 403; deactivated user rejected on every request.
-- [ ] 36 raw partial unique indexes (19 exist in the current schema, see above): map P2002/23505 to 422.
+- [x] 422 bodies `{message, errors:{field:[msgs]}}` with dotted nested keys; Laravel message wording per rule.
+- [x] Success `{data}`; lists `{data, links:{first,last,prev,next}, meta:{current_page,from,last_page,links[],path,per_page,to,total}}`.
+- [x] Query conventions `filter[x]`, `sort=-field`, `per_page`, `page` with per-endpoint allow-lists (`include` arrives with the first endpoint that needs it, M2).
+- [x] Out-of-area record => 404 (not 403); mutations by a viewer => 403; deactivated user rejected on every request.
+- [x] 36 raw partial unique indexes (19 exist in the current schema, see above): map P2002/23505 to 422 (mapping done; per-index wording is added with each family).
 - [ ] Soft deletes everywhere (restore / force) via one Prisma client extension, tested per model.
 - [ ] `Idempotency-Key` (UUID, 24 h, atomic lock, replay header) on retried POSTs.
 - [ ] `NumberService` with `document_counters` row lock (ACT, INS, INC, TBM).
@@ -140,7 +173,7 @@ plan says Prisma 7, and `@prisma/client` latest is 7.10.1). `@nestjs/swagger@11`
       PM 442 h, CM 90 h, YTD 6,810.5, TNA 63.9%, 9 TBM sessions).
 - [ ] Exports: xlsx cap 20,000 rows; PDF cap 1,000 rows, shared browser, concurrency 2, 30 s timeout.
 - [ ] Uploads on private storage with the same relative paths; magic-byte check; 3 images + 2 files per record.
-- [ ] Throttles: login (done), password-reset 6/min, exports, account-update, api, heavy-read, uploads 10/min, create.
+- [ ] Throttles: login, password-reset 6/min, account-update, api (done, M1); exports, heavy-read, uploads 10/min, create (later milestones).
 - [ ] Record real Laravel responses as golden fixtures before porting each family.
 - [ ] Enums stay text columns + TS constants; no Prisma enums.
 - [ ] 405 for a wrong method on a known route (Nest answers 404 today).

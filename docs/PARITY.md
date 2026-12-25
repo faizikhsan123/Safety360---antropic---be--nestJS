@@ -11,15 +11,45 @@ from the Laravel test of the same name. After M2, M4/M5/M6/M7 are independent.
 | `GET /sanctum/csrf-cookie` | same | signed double-submit token, 204 |
 | `POST /login` (`AuthController`, `LoginRequest`, `LoginThrottle`) | same | `{data: Me}`; 422/429 strings identical; device cookie |
 | `POST /logout` | same | 204 |
-| `GET /api/v1/me` (`MeController::show`) | same | `MeResource`; permissions from the role constant (not the spatie tables yet) |
+| `GET /api/v1/me` (`MeController::show`) | same | `MeResource`; permissions from the spatie tables since M1 |
 | `GET /up` | `GET /health` | terminus + DB check |
 | `/docs/api` (Scramble) | `/docs/api` (Swagger) | |
+
+## Done in M1
+
+| Laravel | Nest | Notes |
+| --- | --- | --- |
+| `Permissions.php`, spatie tables, `can:` middleware | `permissions.ts`, `PermissionsService`, `@RequirePermission`, `PermissionsGuard` | 55 permissions; synced at boot; no owner bypass; 403 `{message:"This action is unauthorized."}` |
+| `EnsureUserIsActive` | `EnsureUserIsActiveGuard` | 401 and every session of the account deleted |
+| `UserController` (index, store, show, update, destroy) | `GET/POST /api/v1/users`, `GET/PUT/DELETE /api/v1/users/:id` | `user.manage`; filters `search`, `role`... as Laravel; viewer-only targets (an owner id is 404); soft delete |
+| `UserController::resetPassword` | `POST /api/v1/users/:id/reset-password` | sessions of the viewer ended, must_change_password set |
+| `MeController::update` / `updatePassword` | `PUT /api/v1/me` (owner only via gate `update-profile`), `PUT /api/v1/me/password` | 6/min shared limiter; `SignInEmailChanged` mail to the old address |
+| `PasswordResetController` | `POST /forgot-password`, `POST /reset-password` | only the owner account; 6/min/IP; clears the login locks; Nodemailer |
+| `AreaScoped::visibleTo`, gate `access-area`, `ModelNotFound` 404 | `AreaAccessService` + architecture test | helpers ready; the first scoped controllers arrive in M2+ |
+| `LengthAwarePaginator`, spatie query builder | `paginator.ts`, `list-query.ts` | |
+| unique index violation -> 422 | exception filter | |
+
+### M1 deviations and open items
+
+- `user_areas.user_id` FK to `users` is dropped on the Nest database (`003_users_m1.sql`): Prisma cannot relate a bigint column to
+  `auth_user.id` (int). Integrity is enforced in the application (areas validated with `exists`, pivot rows replaced inside a
+  transaction). The cut-over script must restore the FK or migrate the ids.
+- `auth_user` got `deletedAt` and `passwordChangedAt`. Deleting a viewer replaces the email by a tombstone
+  (`deleted+<id>.<ts>@deleted.invalid`) and removes the credential; the original email is not kept.
+- `model_has_roles` is not written; `auth_user.role` is the user -> role link. Direct per-user permissions are not supported.
+- `api`, `login`, `password-reset`, `account-update` limiters are in-memory (one process); Laravel used the cache store. Login failure
+  counters stay in Postgres.
+- An invalid `filter[is_active]` value returns an empty list (Laravel would answer 500).
+- Email format uses validator.js `isEmail` (needs a TLD); Laravel's `email` rule is RFC based and a little more lenient.
+- 405 for a wrong method is still 404. The `Idempotent` interceptor was not needed by the users endpoints and is left for M2.
+- `AreaController` is master-data CRUD and moves to M2 with the master slugs. No roles-listing endpoint exists in Laravel, so none was added.
+- Lock / expiry tests move the clock by shifting `nest_rate_limits.expires_at`; the "OK again after 61 s" cases of the per-minute
+  limiters are not covered.
 
 ## Still to port
 
 | Milestone | Endpoint families (Laravel controllers) | Laravel tests to port |
 | --- | --- | --- |
-| M1 users, roles, permissions, areas (14) | `PUT /me`, `PUT /me/password`, `/forgot-password`, `/reset-password`, `UserController` (CRUD, deactivate, reset password), `AreaController`, permissions guard (`@RequirePermission`), area scoping, device cookie clearing on reset, `SignInEmailChanged` mail, session idle/invalidations, spatie role/permission tables sync | AuthTest, SessionFlowTest, PasswordTest, UserManagementTest, ViewerAccessTest, AreaScopingTest, SecurityRound2/3Test |
 | M2 common infra + master data | query parser (filter/sort/include), paginator, soft-delete extension, Blameable, activity log (`ActivityLogController`), `NumberService`, idempotency middleware, `MetaController`, `SettingsController`, 13 master slugs (generic controller: `MasterDataController`, `CategoryMasterController`, `PositionController`, `ContractController`, `InstrumentTypeController`, `IncidentTypeController`, `ActivityCategoryController`, ...), `workers/available`, `PpeCheckTypeController` criteria | MasterDataCrudTest, ActivityLogTest, BlameableTest, NumberServiceTest, SettingsAndMetaTest, StandaloneMasterSeederTest, PlantAreaLocationTest, Phase14cRestoreTest, Phase14cSecurityTest |
 | M3 attachments + storage | `AttachmentController` (+ `GET api/v1/attachments/{id}/file` with session cookie), limits 3 images + 2 files, magic-byte check | AttachmentTest, AttachmentLimitsTest |
 | M4 technical activity | `TechActivityController` (+Result, Notif), `TechAnalyticsController`, `PmiCoverageController`, `TagHistoryController`, `EquipmentController` | TechActivityTest, TechAnalyticsTest, TechActivitySeederTest |
