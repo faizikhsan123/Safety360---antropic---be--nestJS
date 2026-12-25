@@ -1,10 +1,18 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { TerminusModule } from '@nestjs/terminus';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AreasModule } from './areas/areas.module';
 import { AuthFacadeModule } from './auth/auth.module';
+import { EnsureUserIsActiveGuard } from './auth/ensure-user-active.guard';
+import { PermissionsGuard } from './auth/permissions.guard';
 import { SessionGuard } from './auth/session.guard';
+import type { AppEnv } from './config/env';
+import { APP_ENV } from './config/tokens';
+import { AppThrottlerGuard, buildThrottlers } from './common/http/limiters';
+import { MailModule } from './mail/mail.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { LOGIN_LIMITS } from './auth/facade/login-throttle';
 import { CsrfGuard } from './common/http/csrf.guard';
 import { NormalizeInputInterceptor } from './common/http/normalize-input.interceptor';
 import { ConfigModule } from './config/config.module';
@@ -15,19 +23,32 @@ import { PrismaModule } from './prisma/prisma.module';
   imports: [
     ConfigModule,
     PrismaModule,
-    // In-memory counters (single API process, no Redis in v1). Named per-route limits override the default.
-    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 120 }]),
+    // In-memory counters (single API process, no Redis in v1). Laravel's named limiters, see common/http/limiters.ts.
+    ThrottlerModule.forRootAsync({
+      inject: [APP_ENV],
+      useFactory: (env: AppEnv) =>
+        buildThrottlers({
+          apiPerMinute: env.apiPerMinute,
+          loginPerIpPerMinute: LOGIN_LIMITS.perIpPerMinute,
+          accountUpdatesPerMinute: env.accountUpdatesPerMinute,
+          passwordResetPerMinute: env.passwordResetPerMinute,
+        }),
+    }),
     TerminusModule,
+    MailModule,
+    AreasModule,
     AuthFacadeModule,
   ],
   controllers: [HealthController],
   providers: [
     DatabaseHealthIndicator,
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
-    // Guard order: throttle -> CSRF (419) -> session (401).
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Guard order, like Laravel's middleware: CSRF (419) -> session (401) -> active user (401) -> throttles (429) -> can: (403).
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useClass: SessionGuard },
+    { provide: APP_GUARD, useClass: EnsureUserIsActiveGuard },
+    { provide: APP_GUARD, useClass: AppThrottlerGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
     { provide: APP_INTERCEPTOR, useClass: NormalizeInputInterceptor },
   ],
 })

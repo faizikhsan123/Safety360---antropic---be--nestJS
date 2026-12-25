@@ -1,11 +1,11 @@
 import { Body, Controller, Get, HttpCode, HttpException, Inject, Post, Req, Res } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags, ApiNoContentResponse } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
 import { AuthService } from '@thallesp/nestjs-better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { Request, Response } from 'express';
 import { APP_ENV } from '../../config/tokens';
 import type { AppEnv } from '../../config/env';
+import { Limiter } from '../../common/http/limiters';
 import { Public } from '../../common/http/public.decorator';
 import { XSRF_COOKIE, issueCsrfToken } from '../../common/http/csrf';
 import { validationException } from '../../common/validation/validation-factory';
@@ -50,7 +50,7 @@ export class AuthFacadeController {
    * 429 after 5 failures for the same email + IP: { message, retry_after }.
    */
   @Public()
-  @Throttle({ default: { limit: LOGIN_LIMITS.perIpPerMinute, ttl: 60_000 } })
+  @Limiter('login')
   @Post('login')
   @HttpCode(200)
   @ApiOperation({ summary: 'Sign in (Laravel-compatible)' })
@@ -58,7 +58,7 @@ export class AuthFacadeController {
   async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<{ data: Me }> {
     const email = dto.email;
     const user = await this.prisma.auth_user.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' } },
+      where: { email: { equals: email, mode: 'insensitive' }, deletedAt: null }, // a deleted account does not exist
       select: { id: true },
     });
     const cookies = (req.cookies ?? {}) as Record<string, unknown>;

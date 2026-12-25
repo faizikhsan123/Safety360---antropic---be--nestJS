@@ -6,7 +6,14 @@ import { PrismaService } from '../prisma/prisma.service';
 import { createAuth } from './auth';
 import { AuthFacadeController } from './facade/auth-facade.controller';
 import { RateLimiterService } from './facade/rate-limiter.service';
+import { AccountRequests } from '../users/users.requests';
+import { UserPresenter } from '../users/user.resource';
+import { UsersController } from '../users/users.controller';
+import { UsersService } from '../users/users.service';
 import { MeController } from './me.controller';
+import { PasswordResetController } from './password-reset.controller';
+import { PasswordResetService } from './password-reset.service';
+import { PermissionsService } from './permissions.service';
 import { MeService } from './me.service';
 
 @Module({
@@ -20,8 +27,8 @@ import { MeService } from './me.service';
       disableGlobalAuthGuard: true,
     }),
   ],
-  controllers: [AuthFacadeController, MeController],
-  providers: [MeService, RateLimiterService],
-  exports: [MeService],
+  controllers: [AuthFacadeController, MeController, PasswordResetController, UsersController],
+  providers: [MeService, RateLimiterService, PermissionsService, UserPresenter, UsersService, AccountRequests, PasswordResetService],
+  exports: [MeService, PermissionsService, UsersService],
 })
 export class AuthFacadeModule {}

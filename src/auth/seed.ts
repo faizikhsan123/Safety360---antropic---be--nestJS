@@ -6,6 +6,10 @@ export interface SeedUserInput {
   name: string;
   password: string;
   role?: 'owner' | 'viewer';
+  isActive?: boolean;
+  mustChangePassword?: boolean;
+  /** user_areas rows (viewers). */
+  areaIds?: number[];
 }
 
 /**
@@ -19,10 +23,21 @@ export async function createUserWithPassword(prisma: PrismaClient, input: SeedUs
   const password = await hashPassword(input.password);
   return prisma.$transaction(async (tx) => {
     const user = await tx.auth_user.create({
-      data: { email, name: input.name, emailVerified: true, role: input.role ?? 'viewer', isActive: true, mustChangePassword: false },
+      data: {
+        email,
+        name: input.name,
+        emailVerified: true,
+        role: input.role ?? 'viewer',
+        isActive: input.isActive ?? true,
+        mustChangePassword: input.mustChangePassword ?? false,
+        passwordChangedAt: new Date(),
+      },
       select: { id: true },
     });
     await tx.auth_account.create({ data: { userId: user.id, providerId: 'credential', accountId: String(user.id), password } });
+    if (input.areaIds?.length) {
+      await tx.user_areas.createMany({ data: input.areaIds.map((area) => ({ user_id: BigInt(user.id), area_id: BigInt(area) })) });
+    }
     return user;
   });
 }

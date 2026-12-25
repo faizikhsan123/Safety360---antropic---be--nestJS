@@ -1,16 +1,43 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+
+const PURGE_EVERY_MS = 10 * 60 * 1000;
 
 /**
  * Postgres-backed equivalent of Laravel's RateLimiter facade (hit / attempts / availableIn / clear), table nest_rate_limits.
  * Semantics copied from Laravel: the decay window starts at the FIRST hit and is not extended by later hits.
  *
- * TODO(M1): add a scheduled cleanup of expired rows (expired rows are already ignored and overwritten on the next hit).
+ * Expired rows are ignored and overwritten on the next hit; a purge also deletes them at boot and every 10 minutes
+ * (uses the expires_at index), so abandoned keys (one-off emails / IPs) cannot pile up.
  * Counters are per row, so this works with several API instances (unlike an in-memory Map).
  */
 @Injectable()
-export class RateLimiterService {
+export class RateLimiterService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(RateLimiterService.name);
+  private timer: NodeJS.Timeout | null = null;
+
   constructor(private readonly prisma: PrismaService) {}
+
+  onApplicationBootstrap(): void {
+    void this.purgeExpired();
+    this.timer = setInterval(() => void this.purgeExpired(), PURGE_EVERY_MS);
+    this.timer.unref(); // never keeps the process (or a test run) alive
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** Deletes expired counters / locks. Returns how many rows went; errors are logged, never thrown (housekeeping only). */
+  async purgeExpired(): Promise<number> {
+    try {
+      return await this.prisma.$executeRaw`DELETE FROM nest_rate_limits WHERE "expires_at" <= now()`;
+    } catch (error) {
+      this.logger.warn(`Rate-limit purge failed: ${error instanceof Error ? error.message : String(error)}`);
+      return 0;
+    }
+  }
 
   /** Adds one hit. If the key is missing or expired a new window of `decaySeconds` starts. Returns the hit count. */
   async hit(key: string, decaySeconds: number): Promise<number> {

@@ -29,3 +29,18 @@ export const isKnownDevice = (cookie: unknown, userId: number, secret: string): 
   const given = Buffer.from(cookie);
   return given.length === expected.length && timingSafeEqual(given, expected);
 };
+
+/**
+ * LoginThrottle::clearFor: after a successful password reset the account counters and locks (id and email based) and the
+ * email + IP lock of the requesting browser are cleared, so whoever proved control of the mailbox is not kept out.
+ */
+export function clearKeysFor(userId: number, requestEmail: string, userEmail: string, ip: string | undefined): string[] {
+  const keys = new Set([
+    accountKey(userId, requestEmail),
+    accountKey(null, requestEmail),
+    accountKey(null, userEmail),
+    ipKey(requestEmail, ip),
+    ipKey(userEmail, ip),
+  ]);
+  return [...keys].flatMap((key) => [key, `${key}|lock`]);
+}
