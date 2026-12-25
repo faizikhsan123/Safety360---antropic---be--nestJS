@@ -1,0 +1,55 @@
+/**
+ * Models that carry Laravel's `Audited` + `Blameable` traits (spatie activity log + created_by / updated_by), with what
+ * differs per model. `subject` is the Eloquent class name: activity_log.subject_type is `App\Models\<subject>`, exactly
+ * what Laravel writes, so both backends can read each other's history around the cut-over.
+ *
+ * Add a model here in the milestone that ports it. Writes to a registered model must go through the model helpers
+ * (`store`, `modify`, `trash`, `restore`, `forceDelete`); the raw write operations of the extended client throw.
+ */
+export interface AuditedModel {
+  subject: string;
+  /** `$auditExcept` of the Laravel model. */
+  except?: readonly string[];
+  /** Columns Eloquent casts as `date:Y-m-d` (logged as `Y-m-d`). */
+  dates?: readonly string[];
+}
+
+/** `Audited::auditAlwaysExcluded()` */
+export const AUDIT_ALWAYS_EXCLUDED: readonly string[] = [
+  'id',
+  'password',
+  'remember_token',
+  'created_at',
+  'updated_at',
+  'deleted_at',
+  'created_by',
+  'updated_by',
+];
+
+export const AUDITED_MODELS: Readonly<Record<string, AuditedModel>> = {
+  areas: { subject: 'Area' },
+  positions: { subject: 'Position' },
+  plant_areas: { subject: 'PlantArea' },
+  instrument_types: { subject: 'InstrumentType' },
+  activity_categories: { subject: 'ActivityCategory' },
+  incident_types: { subject: 'IncidentType' },
+  ppe_categories: { subject: 'PpeCategory' },
+  trainings: { subject: 'Training' },
+  workers: { subject: 'Worker', dates: ['join_date', 'induction_date', 'end_date'] },
+  contracts: { subject: 'Contract', dates: ['start_date', 'end_date'] },
+  equipment: { subject: 'Equipment' },
+  ppe_items: { subject: 'PpeItem' },
+  ppe_check_types: { subject: 'PpeCheckType' },
+  ppe_criteria: { subject: 'PpeCriterion' },
+  app_settings: { subject: 'AppSetting' },
+  training_records: { subject: 'TrainingRecord', dates: ['date', 'scheduled_date', 'expiry_date'] },
+  training_requirements: { subject: 'TrainingRequirement' },
+};
+
+/**
+ * Tables that have a `deleted_at` column but whose Laravel model does NOT use SoftDeletes: reads are not filtered and
+ * there is no restore. (`app_settings`: the column exists, the model ignores it.)
+ */
+export const NOT_SOFT_DELETED: ReadonlySet<string> = new Set(['app_settings']);
+
+export const MORPH_PREFIX = 'App\\Models\\';
