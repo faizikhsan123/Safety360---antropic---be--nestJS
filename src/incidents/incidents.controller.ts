@@ -19,7 +19,7 @@ const userOf = (req: Request): AreaUser => (req as AuthedRequest).authUser as Ar
 @Controller('incidents')
 export class IncidentsController {
   constructor(
-    private readonly incidents: IncidentsService,
+    private readonly service: IncidentsService,
     @Inject(APP_ENV) private readonly env: AppEnv,
   ) {}
 
@@ -27,27 +27,27 @@ export class IncidentsController {
   @Get()
   @RequirePermission('incident.view')
   index(@Req() req: Request, @Query() query: Record<string, unknown>): Promise<Paginated<Json>> {
-    return this.incidents.list(userOf(req), query, publicPath(this.env, req));
+    return this.service.list(userOf(req), query, publicPath(this.env, req));
   }
 
   /** Every incident type (deleted ones included: an old report keeps its type). */
   @Get('options')
   @RequirePermission('incident.view')
   async options(): Promise<{ data: Json[] }> {
-    return { data: await this.incidents.options() };
+    return { data: await this.service.options() };
   }
 
   /** This month, this year, accidents of the year and everything still open. Query: filter[area_id], filter[period]. */
   @Get('summary')
   @RequirePermission('incident.view')
   async summary(@Req() req: Request, @Query() query: Record<string, unknown>): Promise<{ data: Json }> {
-    return { data: await this.incidents.summary(userOf(req), query) };
+    return { data: await this.service.summary(userOf(req), query) };
   }
 
   @Get(':id')
   @RequirePermission('incident.view')
   async show(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<{ data: Json }> {
-    return { data: await this.incidents.show(userOf(req), id) };
+    return { data: await this.service.show(userOf(req), id) };
   }
 
   /** Report an incident (number INC-yyyy-nnnnn, status Reported). Optional `Idempotency-Key`. Like Laravel, no `create` throttle. */
@@ -56,20 +56,20 @@ export class IncidentsController {
   @Idempotent()
   @RequirePermission('incident.create')
   async store(@Req() req: Request, @Body() body: unknown): Promise<{ data: Json }> {
-    return { data: await this.incidents.create(userOf(req), body) };
+    return { data: await this.service.create(userOf(req), body) };
   }
 
   @Put(':id')
   @RequirePermission('incident.update')
   async update(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<{ data: Json }> {
-    return { data: await this.incidents.update(userOf(req), id, body) };
+    return { data: await this.service.update(userOf(req), id, body) };
   }
 
   /** Investigation: `{action: start|save|close, root_cause, corrective_action}`. */
   @Patch(':id/investigation')
   @RequirePermission('incident.update')
   async investigation(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<{ data: Json }> {
-    return { data: await this.incidents.investigate(userOf(req), id, body) };
+    return { data: await this.service.investigate(userOf(req), id, body) };
   }
 
   /** Soft delete. Body: `{reason}` (5-1000 characters). */
@@ -77,14 +77,14 @@ export class IncidentsController {
   @HttpCode(204)
   @RequirePermission('incident.delete')
   async destroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {
-    await this.incidents.destroy(userOf(req), id, body);
+    await this.service.destroy(userOf(req), id, body);
   }
 
   @Post(':id/restore')
   @HttpCode(200)
   @RequirePermission('incident.delete')
   async restore(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<{ data: Json }> {
-    return { data: await this.incidents.restore(userOf(req), id) };
+    return { data: await this.service.restore(userOf(req), id) };
   }
 
   /** Permanently delete an already soft-deleted incident. Body: `{reason}`. 409 when not soft-deleted yet or still referenced. */
@@ -92,6 +92,6 @@ export class IncidentsController {
   @HttpCode(204)
   @RequirePermission('incident.delete')
   async forceDestroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {
-    await this.incidents.forceDestroy(userOf(req), id, body);
+    await this.service.forceDestroy(userOf(req), id, body);
   }
 }
