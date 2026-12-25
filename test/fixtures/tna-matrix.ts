@@ -1,0 +1,123 @@
+/**
+ * The TNA catalog (K134-K136) of the Laravel seeder `database/seeders/data/tna_matrix.php`: 24 trainings in 6 groups with code,
+ * sort order and the positions that need each one ("M" in the Excel). Test fixture only: the Nest database is copied from Laravel, so
+ * the catalog is already in it; the tests rebuild it to assert the reference numbers (TNA compliance 63.9 %).
+ */
+export type TnaRow = [code: string | null, name: string, group: string, order: number, positions: string[]];
+
+export const TNA_TRAININGS: TnaRow[] = [
+  [
+    'GHS001',
+    'Smelter Safety Induction',
+    'Safety Orientation Training',
+    1,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS001R',
+    'Smelter Safety Induction-Refreshment',
+    'Safety Orientation Training',
+    2,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS013',
+    'Zero Tolerance & Fatal Risk Management',
+    'Safety Orientation Training',
+    3,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS003B',
+    'Smelter Area Specific Electro Refinery',
+    'Operational Area Specific Training',
+    4,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS003C',
+    'Smelter Area Specific Material Handling',
+    'Operational Area Specific Training',
+    5,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS003D',
+    'Smelter Area Specific Slag Concentrator',
+    'Operational Area Specific Training',
+    6,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS003E',
+    'Smelter Area Specific Acid & ETP',
+    'Operational Area Specific Training',
+    7,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS003F',
+    'Smelter Area Specific Hot Metal',
+    'Operational Area Specific Training',
+    8,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS003G',
+    'Smelter Safety Training Area Waste Heat Boiler & Steam Turbine Generator',
+    'Operational Area Specific Training',
+    9,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS004',
+    'Smelter Permit To Work',
+    'Job-Specific Training',
+    10,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS005',
+    'Smelter LOTOTO (Control of Hazardous Energy)',
+    'Job-Specific Training',
+    11,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS007',
+    'Smelter Working at Height',
+    'Job-Specific Training',
+    12,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS008',
+    'Smelter Confined Space',
+    'Job-Specific Training',
+    13,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  [
+    'GHS009',
+    'Smelter Chemical Safety',
+    'Job-Specific Training',
+    14,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician', 'Technician'],
+  ],
+  ['GHS014', 'Smelter Accident Investigation', 'Job-Specific Training', 15, ['Supervisor', 'Safety Officer', 'Crew Leader']],
+  ['GHS016', 'Smelter Basic Fire Fighting', 'Training Specific Non-Regular', 16, ['Supervisor', 'Safety Officer', 'Crew Leader']],
+  [
+    'GHS017',
+    'Defensive Drive Training',
+    'Training Specific Non-Regular',
+    17,
+    ['Supervisor', 'Safety Officer', 'Crew Leader', 'Senior Technician'],
+  ],
+  ['SFT003', 'First Aid and CPR Lv.1', 'Training Specific Non-Regular', 18, ['Supervisor', 'Safety Officer', 'Crew Leader']],
+  ['L4E371', 'Radiation Workers', 'Training Specific Non-Regular', 19, ['Supervisor', 'Safety Officer', 'Crew Leader']],
+  [null, 'POP', 'Statutory Training', 20, ['Supervisor']],
+  [null, 'Gas Analyzer', 'Internal Contractors', 21, ['Supervisor', 'Crew Leader', 'Senior Technician', 'Technician']],
+  [null, 'Instrument Air Tubing', 'Internal Contractors', 22, ['Supervisor', 'Crew Leader', 'Senior Technician', 'Technician']],
+  [null, 'Teknisi Instru. Level 1', 'Internal Contractors', 23, ['Supervisor', 'Crew Leader', 'Senior Technician', 'Technician']],
+  [null, 'AK3 Umum', 'Internal Contractors', 24, ['Safety Officer']],
+];

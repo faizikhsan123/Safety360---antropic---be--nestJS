@@ -1,10 +1,10 @@
 # SAFETY360 API (NestJS)
 
-NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M4**: M0 (scaffold, database
+NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M5**: M0 (scaffold, database
 copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes) plus users, roles / permissions, area
 scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser), plus (M2) the
 soft-delete / blame / audit-log layer, document numbering, idempotency keys, settings, meta lists, the 13 master-data families
-and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
+and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history, plus (M5) training requirements, training records and the training pages. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
 
 Stack: Node.js 24 + npm, NestJS 11 (Express), TypeScript strict, Prisma 7 (`@prisma/adapter-pg`), Better Auth with
 `@thallesp/nestjs-better-auth`, PostgreSQL, class-validator, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/swagger`,
@@ -206,6 +206,18 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
   transaction commits; a rolled back write does not. Two users, two area sets, two roles or two days never share an entry.
 - **Env**: `THROTTLE_HEAVY_PER_MINUTE` (default 60) for `analytics/technical` (per user and route, in memory like the other limiters).
 - **Two man-hours labels** stay separate (K86): the technical `man_hours` / `work_hours` (532 for Aug 2026 Gas Analyzer) vs the monthly-statistics total (1,225, M8).
+
+### Training (M5)
+
+- **Routes** (`src/training/`; permission module `training.*`; writes also CSRF): `GET /training-requirements/matrix`, `PUT /training-requirements/position`,
+  `GET|POST /training-requirements/exceptions`, `PUT|DELETE /training-requirements/exceptions/:id`, `GET /workers/:id/required-trainings`, `GET|POST /training-records`,
+  `GET|PUT|DELETE /training-records/:id`, `POST /:id/restore`, `DELETE /:id/force` (body `{reason}`), `GET /training/status-matrix`, `GET /training/compliance`,
+  `GET /training/by-training/:id`, `GET /workers/:id/training-summary`. Like Laravel there is no idempotency key, no `create` throttle and no `heavy-read` limiter on these routes (possible hardening).
+- **Report query keys are exactly Laravel's**: `filter[area_id]`, `filter[group]`, `filter[include_inactive]`, `filter[required_only]`, `filter[status]` (by-training only). There is no `?area=`; unknown keys are ignored.
+- **No caching**: Laravel does not cache the training pages (only Dashboard and TechAnalytics), so there is no revision key here. `TrainingReportsService.attention()` is ported for the M9 dashboard.
+- **Area scope** goes through the worker (training tables have no `area_id`): lists, reports, certificates (attachment registry hook `visibleWhere`) and the change history (`training-records` subject) all use the user's worker areas; deleted workers stay visible for history.
+- Replace rule (a done / scheduled record soft-deletes older scheduled / waiting ones) runs in one transaction under a worker row lock. K83 (a training's validity change recomputes expiry dates) lives in `master.defs.ts` and is tested through the records API.
+- **Env / migrations**: none. Only the unique-violation map gained `training_requirements_worker_unique`.
 
 ### Attachments and private storage (M3)
 
