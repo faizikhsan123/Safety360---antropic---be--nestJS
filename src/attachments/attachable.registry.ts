@@ -25,11 +25,20 @@ export interface Attachable {
 
 const model = (name: string) => `App\\Models\\${name}`;
 
-/** Parents whose module exists in Nest today (master data). Incidents, PPE, inspections, TBM, activities follow with their milestones. */
+/** Parents whose module exists in Nest today (master data). Incidents, PPE, inspections and TBM follow with their milestones. */
 const BUILT_IN: readonly Attachable[] = [
   { alias: 'equipment', morphClass: model('Equipment'), table: 'equipment', module: 'master', folder: 'equipment', areaScoped: true },
   { alias: 'workers', morphClass: model('Worker'), table: 'workers', module: 'master', folder: 'workers', areaScoped: true },
   { alias: 'trainings', morphClass: model('Training'), table: 'trainings', module: 'master', folder: 'trainings', areaScoped: false },
+  // M4: evidence photos of a technical activity (Laravel config: module `activity`, folder `tech-activities`, no canEdit lock)
+  {
+    alias: 'tech-activities',
+    morphClass: model('TechActivity'),
+    table: 'tech_activities',
+    module: 'activity',
+    folder: 'tech-activities',
+    areaScoped: true,
+  },
 ];
 
 @Injectable()

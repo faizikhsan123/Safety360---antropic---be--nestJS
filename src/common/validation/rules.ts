@@ -103,6 +103,27 @@ function builtIn(name: string, arg: string | undefined, value: unknown, ctx: Rul
         : msg('integer', `The ${attr} field must be an integer.`);
     case 'boolean':
       return [true, false, 0, 1, '0', '1'].includes(value as never) ? null : msg('boolean', `The ${attr} field must be true or false.`);
+    case 'numeric':
+      return isNumeric(value) ? null : msg('numeric', `The ${attr} field must be a number.`);
+    case 'multiple_of': {
+      // Laravel validateMultipleOf: both sides must be numeric; 0 is a multiple of everything
+      const step = Number(arg);
+      const ratio = isNumeric(value) && step !== 0 ? Number(value) / step : Number.NaN;
+      return Math.abs(ratio - Math.round(ratio)) < 1e-9 ? null : msg('multiple_of', `The ${attr} field must be a multiple of ${arg}.`);
+    }
+    case 'between': {
+      const [low, high] = (arg ?? '').split(',').map(Number);
+      if (ctx.numeric && isNumeric(value)) {
+        return Number(value) >= low && Number(value) <= high
+          ? null
+          : msg('between', `The ${attr} field must be between ${low} and ${high}.`);
+      }
+      const len = length(value);
+      if (len === null || (len >= low && len <= high)) return null;
+      return msg('between', `The ${attr} field must be between ${low} and ${high} characters.`);
+    }
+    case 'prohibited':
+      return isBlank(value) ? null : msg('prohibited', `The ${attr} field is prohibited.`);
     case 'max': {
       const n = Number(arg);
       if (ctx.numeric && isNumeric(value)) {

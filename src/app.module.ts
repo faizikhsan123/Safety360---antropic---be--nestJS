@@ -22,6 +22,8 @@ import { MasterModule } from './master/master.module';
 import { MetaModule } from './meta/meta.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { StorageModule } from './storage/storage.module';
+import { CacheModule } from './common/cache/cache.module';
+import { TechActivitiesModule } from './tech-activities/tech-activities.module';
 import { RequestContextInterceptor } from './common/context/request-context.interceptor';
 
 @Module({
@@ -39,6 +41,7 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
           passwordResetPerMinute: env.passwordResetPerMinute,
           createPerMinute: env.createPerMinute,
           uploadPerMinute: env.uploadPerMinute,
+          heavyPerMinute: env.heavyPerMinute,
         }),
     }),
     TerminusModule,
@@ -49,6 +52,8 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
     AttachmentsModule,
     MasterModule,
     MetaModule,
+    CacheModule,
+    TechActivitiesModule,
   ],
   controllers: [HealthController],
   providers: [

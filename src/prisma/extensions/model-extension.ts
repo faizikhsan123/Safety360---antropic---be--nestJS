@@ -59,6 +59,7 @@ const norm = (value: unknown): unknown => {
   if (value === undefined || value === null) return null;
   if (typeof value === 'bigint') return Number(value);
   if (value instanceof Date) return value.getTime();
+  if (value instanceof Prisma.Decimal) return Number(value); // 2.0 (Decimal) equals 2 (number)
   if (typeof value === 'object') return JSON.stringify(value);
   return value;
 };
@@ -68,6 +69,9 @@ const sameValue = (a: unknown, b: unknown): boolean => norm(a) === norm(b);
 function logValue(value: unknown, column: string, cfg: AuditedModel): unknown {
   if (value === null || value === undefined) return null;
   if (typeof value === 'bigint') return Number(value);
+  const scale = cfg.decimals?.[column];
+  if (scale !== undefined && (value instanceof Prisma.Decimal || typeof value === 'number'))
+    return (value as Prisma.Decimal).toFixed(scale);
   if (value instanceof Date) return cfg.dates?.includes(column) ? value.toISOString().slice(0, 10) : toLaravelIso(value);
   return value;
 }

@@ -27,6 +27,8 @@ export interface AppEnv {
   createPerMinute: number;
   /** Tech Docs uploads per signed-in user (Laravel limiter `uploads`, THROTTLE_UPLOAD_PER_MINUTE = 10). Used from M10. */
   uploadPerMinute: number;
+  /** Heavy reads (analytics, statistics, dashboard) per signed-in user and route (Laravel limiter `heavy-read`, THROTTLE_HEAVY_PER_MINUTE = 60). */
+  heavyPerMinute: number;
   /** Private file root (STORAGE_ROOT). Same relative layout as Laravel storage/app/private; default `<cwd>/storage/private`. */
   storageRoot: string;
   mail: MailEnv;
@@ -170,6 +172,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     passwordResetPerMinute: positiveInt(get('THROTTLE_PASSWORD_RESET_PER_MINUTE'), 6),
     createPerMinute: positiveInt(get('THROTTLE_CREATE_PER_MINUTE'), 30),
     uploadPerMinute: positiveInt(get('THROTTLE_UPLOAD_PER_MINUTE'), 10),
+    heavyPerMinute: positiveInt(get('THROTTLE_HEAVY_PER_MINUTE'), 60),
     storageRoot: resolve(get('STORAGE_ROOT') ?? join(process.cwd(), 'storage', 'private')),
     mail: loadMailEnv(get),
   };

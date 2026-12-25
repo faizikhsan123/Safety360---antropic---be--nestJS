@@ -12,6 +12,8 @@ export interface AuditedModel {
   except?: readonly string[];
   /** Columns Eloquent casts as `date:Y-m-d` (logged as `Y-m-d`). */
   dates?: readonly string[];
+  /** Columns Eloquent casts as `decimal:N` (logged as the fixed-scale string, e.g. "2.0"): column => N. */
+  decimals?: Readonly<Record<string, number>>;
 }
 
 /** `Audited::auditAlwaysExcluded()` */
@@ -45,6 +47,7 @@ export const AUDITED_MODELS: Readonly<Record<string, AuditedModel>> = {
   attachments: { subject: 'Attachment' },
   training_records: { subject: 'TrainingRecord', dates: ['date', 'scheduled_date', 'expiry_date'] },
   training_requirements: { subject: 'TrainingRequirement' },
+  tech_activities: { subject: 'TechActivity', dates: ['date'], decimals: { duration_hours: 1 } },
 };
 
 /**
