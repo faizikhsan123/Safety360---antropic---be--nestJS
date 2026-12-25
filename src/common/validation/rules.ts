@@ -212,11 +212,16 @@ export async function validate(input: unknown, spec: Spec, messages: Messages = 
   if (Object.keys(errors).length > 0) throw new HttpException({ message: summarize(errors), errors }, 422);
 }
 
-/** Password::min(8)->letters()->numbers() (K17) with the prototype wording of PasswordMessages. */
+/** bcrypt only uses the first 72 BYTES of a password; a longer one would silently ignore its tail. */
+export const BCRYPT_MAX_BYTES = 72;
+
+/** Password::min(8)->letters()->numbers() (K17) with the prototype wording of PasswordMessages, plus bcrypt's 72 byte limit. */
 export function passwordDefaults(): RuleFn {
   return (value, ctx) => {
     if (typeof value !== 'string') return null; // `string` reports the type error
     const out: string[] = [];
+    if (Buffer.byteLength(value, 'utf8') > BCRYPT_MAX_BYTES)
+      out.push(ctx.message('password.bytes', `The ${attributeName(ctx.path)} field must not be longer than ${BCRYPT_MAX_BYTES} bytes.`));
     if ([...value].length < 8) out.push(ctx.message('min', `The ${attributeName(ctx.path)} field must be at least 8 characters.`));
     if (!/\p{L}/u.test(value))
       out.push(ctx.message('password.letters', `The ${attributeName(ctx.path)} field must contain at least one letter.`));
@@ -229,6 +234,7 @@ export function passwordDefaults(): RuleFn {
 /** The wording of Laravel's PasswordMessages::all() for a `password` field. */
 export const PASSWORD_MESSAGES: Messages = {
   'password.min': 'At least 8 characters',
+  'password.password.bytes': `At most ${BCRYPT_MAX_BYTES} bytes (long passphrases and emoji count by bytes)`,
   'password.password.letters': 'Combine letters and numbers',
   'password.password.numbers': 'Combine letters and numbers',
   'password.confirmed': 'Does not match the new password',
