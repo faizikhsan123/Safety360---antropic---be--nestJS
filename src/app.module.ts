@@ -24,6 +24,7 @@ import { AttachmentsModule } from './attachments/attachments.module';
 import { StorageModule } from './storage/storage.module';
 import { CacheModule } from './common/cache/cache.module';
 import { TechActivitiesModule } from './tech-activities/tech-activities.module';
+import { PpeModule } from './ppe/ppe.module';
 import { TrainingModule } from './training/training.module';
 import { RequestContextInterceptor } from './common/context/request-context.interceptor';
 
@@ -56,6 +57,7 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
     CacheModule,
     TechActivitiesModule,
     TrainingModule,
+    PpeModule,
   ],
   controllers: [HealthController],
   providers: [

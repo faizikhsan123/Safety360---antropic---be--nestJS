@@ -139,7 +139,14 @@ export class ActivityLogService {
     const delegate = (this.prisma.db as unknown as Record<string, { count(a: unknown): Promise<number> }>)[subject.table];
     // a training record has no area of its own: it follows its worker (TrainingRecord::scopeVisibleTo; deleted workers included)
     const viaWorker = subject.table === 'training_records' && user.role !== ROLE_OWNER ? { workers: await this.areas.visibleTo(user) } : {};
-    const where = { id: key, ...(withTrashed ? { deleted_at: undefined } : {}), ...viaWorker };
+    // M6: a cell follows its (not deleted) inspection's area, a not-applicable mark its worker (deleted workers included)
+    const viaInspection =
+      subject.table === 'ppe_inspection_results' && user.role !== ROLE_OWNER
+        ? { ppe_inspections: { ...(await this.areas.visibleTo(user)), deleted_at: null } }
+        : {};
+    const viaNaWorker =
+      subject.table === 'ppe_not_applicable' && user.role !== ROLE_OWNER ? { workers: await this.areas.visibleTo(user) } : {};
+    const where = { id: key, ...(withTrashed ? { deleted_at: undefined } : {}), ...viaWorker, ...viaInspection, ...viaNaWorker };
     return (await delegate.count({ where: scoped ? await this.areas.scopedWhere(user, where) : where })) > 0;
   }
 

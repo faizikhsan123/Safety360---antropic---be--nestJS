@@ -142,9 +142,11 @@ describe('Permissions', () => {
             ? await guest.get(url)
             : route.method === 'PUT'
               ? await guest.put(url, {})
-              : route.method === 'DELETE'
-                ? await guest.delete(url)
-                : await guest.post(url, {});
+              : route.method === 'PATCH'
+                ? await guest.patch(url, {})
+                : route.method === 'DELETE'
+                  ? await guest.delete(url)
+                  : await guest.post(url, {});
         expect([key(route), res.status, res.body]).toEqual([key(route), 401, { message: 'Unauthenticated.' }]);
         checked++;
       }
@@ -162,13 +164,15 @@ describe('Permissions', () => {
         const res =
           route.method === 'PUT'
             ? await viewer.put(url, body)
-            : route.method === 'DELETE'
-              ? await viewer.delete(url)
-              : await viewer.post(url, body);
+            : route.method === 'PATCH'
+              ? await viewer.patch(url, body)
+              : route.method === 'DELETE'
+                ? await viewer.delete(url)
+                : await viewer.post(url, body);
         expect([key(route), res.status, res.body]).toEqual([key(route), 403, { message: 'This action is unauthorized.' }]);
         checked++;
       }
-      expect(checked).toBe(90); // 9 training writes (M5), 4 user routes + PUT /me (M1), 13 master slugs x 5 write routes, ppe criteria PUT, PUT /settings, 3 attachment writes (M3), 6 tech-activity writes (M4)
+      expect(checked).toBe(110); // 20 PPE writes (M6: 5 inspection, 5 observation, 2 not-applicable, 3 issue, 5 receipt), 9 training writes (M5), 4 user routes + PUT /me (M1), 13 master slugs x 5 write routes, ppe criteria PUT, PUT /settings, 3 attachment writes (M3), 6 tech-activity writes (M4)
     });
 
     it('a viewer can read /me, change their own password and cannot read the user list', async () => {

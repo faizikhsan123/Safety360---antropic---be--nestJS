@@ -99,7 +99,7 @@ export class AttachmentsService {
                 : { ...trashed, id: key },
           });
     if (!row) throw this.notFound(def.morphClass.split('\\').pop() ?? def.table, id);
-    if (write && def.canEdit && !def.canEdit(row)) throw new HttpException({ message: 'This record is read-only.' }, 422);
+    if (write && def.canEdit && !(await def.canEdit(row))) throw new HttpException({ message: 'This record is read-only.' }, 422);
     return { def, row };
   }
 
@@ -210,6 +210,7 @@ export class AttachmentsService {
     let moved = false;
     try {
       const created = await this.prisma.db.$transaction(async (tx) => {
+        await def.lockForWrite?.(tx, user, row); // the owner module's lock first (e.g. the PPE inspection), then the parent row
         // lock the parent row: two parallel uploads cannot both pass the count (Laravel lockForUpdate)
         await tx.$queryRawUnsafe(`SELECT id FROM "${def.table}" WHERE id = $1 FOR UPDATE`, row.id as bigint);
         const count = await tx.attachments.count({
@@ -306,19 +307,25 @@ export class AttachmentsService {
   async update(user: AreaUser, id: number, body: Row): Promise<Json> {
     await validate(body, { caption: ['sometimes', 'nullable', 'string', 'max:255'], include_in_report: ['sometimes', 'boolean'] });
     const attachment = await this.findAttachment(id);
-    await this.authorize(user, attachment, true);
+    const { def, row } = await this.authorize(user, attachment, true);
     const data: Row = {};
     if (Object.prototype.hasOwnProperty.call(body, 'caption')) data.caption = body.caption;
     if (Object.prototype.hasOwnProperty.call(body, 'include_in_report')) data.include_in_report = boolInput(body.include_in_report, true);
-    const fresh = await this.prisma.db.$transaction((tx) => tx.attachments.modify(attachment.id, data));
+    const fresh = await this.prisma.db.$transaction(async (tx) => {
+      await def.lockForWrite?.(tx, user, row);
+      return tx.attachments.modify(attachment.id, data);
+    });
     return (await this.present([(fresh ?? attachment) as unknown as AttachmentRow]))[0];
   }
 
   /** Soft delete; the file stays on disk until the parent is permanently deleted. */
   async destroy(user: AreaUser, id: number): Promise<void> {
     const attachment = await this.findAttachment(id);
-    await this.authorize(user, attachment, true);
-    await this.prisma.db.$transaction((tx) => tx.attachments.trash(attachment.id));
+    const { def, row } = await this.authorize(user, attachment, true);
+    await this.prisma.db.$transaction(async (tx) => {
+      await def.lockForWrite?.(tx, user, row);
+      await tx.attachments.trash(attachment.id);
+    });
   }
 
   // ---------- file stream ----------

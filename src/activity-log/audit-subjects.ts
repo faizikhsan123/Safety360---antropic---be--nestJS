@@ -49,6 +49,18 @@ export const AUDIT_SUBJECTS: Readonly<Record<string, AuditSubject>> = {
   // M5: area scoped through the record's worker (TrainingRecord::scopeVisibleTo)
   'training-records': { table: 'training_records', subject: 'TrainingRecord', permission: 'training.view' },
   'tech-activities': { table: 'tech_activities', subject: 'TechActivity', permission: 'activity.view' },
+  // M6: PPE (area scoped; a cell and a not-applicable mark follow their inspection / worker)
+  'ppe-observations': { table: 'ppe_observations', subject: 'PpeObservation', permission: 'ppe.view' },
+  'ppe-inspections': {
+    table: 'ppe_inspections',
+    subject: 'PpeInspection',
+    permission: 'ppe.view',
+    children: [['ppe_inspection_results', 'PpeInspectionResult', 'ppe_inspection_id', 'cell']],
+  },
+  'ppe-inspection-results': { table: 'ppe_inspection_results', subject: 'PpeInspectionResult', permission: 'ppe.view' },
+  'ppe-issues': { table: 'ppe_issues', subject: 'PpeIssue', permission: 'ppe.view' },
+  'ppe-not-applicable': { table: 'ppe_not_applicable', subject: 'PpeNotApplicable', permission: 'ppe.view' },
+  'ppe-receipts': { table: 'ppe_receipts', subject: 'PpeReceipt', permission: 'ppe.view' },
   users: { table: 'auth_user', subject: 'User', permission: 'user.manage' },
 };
 

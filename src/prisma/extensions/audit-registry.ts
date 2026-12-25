@@ -48,6 +48,13 @@ export const AUDITED_MODELS: Readonly<Record<string, AuditedModel>> = {
   training_records: { subject: 'TrainingRecord', dates: ['date', 'scheduled_date', 'expiry_date'] },
   training_requirements: { subject: 'TrainingRequirement' },
   tech_activities: { subject: 'TechActivity', dates: ['date'], decimals: { duration_hours: 1 } },
+  // M6
+  ppe_inspections: { subject: 'PpeInspection', dates: ['date'] },
+  ppe_inspection_results: { subject: 'PpeInspectionResult', except: ['version'] },
+  ppe_observations: { subject: 'PpeObservation', except: ['source_key'], dates: ['date'] },
+  ppe_issues: { subject: 'PpeIssue', dates: ['date'] },
+  ppe_receipts: { subject: 'PpeReceipt', dates: ['date'] },
+  ppe_not_applicable: { subject: 'PpeNotApplicable' },
 };
 
 /**

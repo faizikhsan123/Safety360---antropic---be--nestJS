@@ -154,6 +154,10 @@ export class Browser {
     return this.prepare(this.agent.put(url), withCsrf).send(body ?? {});
   }
 
+  patch(url: string, body?: object, withCsrf = true) {
+    return this.prepare(this.agent.patch(url), withCsrf).send(body ?? {});
+  }
+
   delete(url: string, withCsrf = true) {
     return this.prepare(this.agent.delete(url), withCsrf);
   }

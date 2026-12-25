@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { AreaUser } from '../areas/area-access.service';
+import type { PrismaService } from '../prisma/prisma.service';
+
+/** A transaction client of the extended Prisma client. */
+export type AttachableTx = Omit<PrismaService['db'], '$connect' | '$disconnect' | '$on' | '$transaction' | '$extends'>;
 
 /**
  * One record type that accepts attachments (Laravel config `safety360.attachables`). A later milestone registers its parent
@@ -26,7 +30,12 @@ export interface Attachable {
   /** Area id used for the storage folder when it is not the parent's own `area_id` (Laravel `attachmentAreaId`). */
   areaIdOf?(row: Record<string, unknown>): Promise<bigint | null> | bigint | null;
   /** Laravel `canEditAttachments`: false => 422 "This record is read-only." */
-  canEdit?(row: Record<string, unknown>): boolean;
+  canEdit?(row: Record<string, unknown>): boolean | Promise<boolean>;
+  /**
+   * Laravel `AttachmentService::mutate`: a write that shares a lock with its owner module (a PPE cell photo shares the inspection lock
+   * with Complete / Reopen). Runs INSIDE the write transaction, before anything else is locked; it throws to refuse.
+   */
+  lockForWrite?(tx: AttachableTx, user: AreaUser, row: Record<string, unknown>): Promise<void>;
 }
 
 const model = (name: string) => `App\\Models\\${name}`;
