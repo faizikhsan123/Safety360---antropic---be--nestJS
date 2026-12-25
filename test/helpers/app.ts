@@ -167,6 +167,11 @@ export class Browser {
     return this.prepare(this.agent.get(url), false);
   }
 
+  /** POST for a multipart upload: the caller adds `.field()` / `.attach()`. */
+  upload(url: string) {
+    return this.prepare(this.agent.post(url), true);
+  }
+
   /** Full sign-in (csrf-cookie + login). Fails the test when the credentials are refused. */
   async login(email: string, password: string): Promise<request.Response> {
     await this.csrfCookie();

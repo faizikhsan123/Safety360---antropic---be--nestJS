@@ -25,6 +25,9 @@ import { concrete, listRoutes, type RouteInfo } from './helpers/routes';
 // activity-log checks the SUBJECT's permission inside the service (the subject comes from the query), meta lists are for any session
 const AUTHENTICATED_ONLY = [
   'GET api/v1/activity-log',
+  // attachments: the parent's own `<module>.view` / `.update` is checked in AttachmentsService (the module comes from the request)
+  'GET api/v1/attachments',
+  'GET api/v1/attachments/:id/file',
   'GET api/v1/me',
   'GET api/v1/meta/attachment-limits',
   'GET api/v1/meta/enums',
@@ -165,7 +168,7 @@ describe('Permissions', () => {
         expect([key(route), res.status, res.body]).toEqual([key(route), 403, { message: 'This action is unauthorized.' }]);
         checked++;
       }
-      expect(checked).toBe(72); // 4 user routes + PUT /me (M1), 13 master slugs x 5 write routes, ppe criteria PUT, PUT /settings
+      expect(checked).toBe(75); // 4 user routes + PUT /me (M1), 13 master slugs x 5 write routes, ppe criteria PUT, PUT /settings, 3 attachment writes (M3)
     });
 
     it('a viewer can read /me, change their own password and cannot read the user list', async () => {
