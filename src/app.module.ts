@@ -18,6 +18,9 @@ import { NormalizeInputInterceptor } from './common/http/normalize-input.interce
 import { ConfigModule } from './config/config.module';
 import { DatabaseHealthIndicator, HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
+import { MasterModule } from './master/master.module';
+import { MetaModule } from './meta/meta.module';
+import { RequestContextInterceptor } from './common/context/request-context.interceptor';
 
 @Module({
   imports: [
@@ -38,6 +41,8 @@ import { PrismaModule } from './prisma/prisma.module';
     MailModule,
     AreasModule,
     AuthFacadeModule,
+    MasterModule,
+    MetaModule,
   ],
   controllers: [HealthController],
   providers: [
@@ -49,6 +54,7 @@ import { PrismaModule } from './prisma/prisma.module';
     { provide: APP_GUARD, useClass: EnsureUserIsActiveGuard },
     { provide: APP_GUARD, useClass: AppThrottlerGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
+    { provide: APP_INTERCEPTOR, useClass: RequestContextInterceptor },
     { provide: APP_INTERCEPTOR, useClass: NormalizeInputInterceptor },
   ],
 })
