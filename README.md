@@ -1,10 +1,10 @@
 # SAFETY360 API (NestJS)
 
-NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M7**: M0 (scaffold, database
+NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M8**: M0 (scaffold, database
 copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes) plus users, roles / permissions, area
 scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser), plus (M2) the
 soft-delete / blame / audit-log layer, document numbering, idempotency keys, settings, meta lists, the 13 master-data families
-and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history, plus (M5) training requirements, training records and the training pages, plus (M6) PPE (inspections, observations, stock, issues, receipts, cards), plus (M7) tools and shared equipment (catalog, stock, inspections, monthly checks, submissions). Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
+and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history, plus (M5) training requirements, training records and the training pages, plus (M6) PPE (inspections, observations, stock, issues, receipts, cards), plus (M7) tools and shared equipment (catalog, stock, inspections, monthly checks, submissions), plus (M8) checklist templates, Daily Safety Inspection, incidents, monthly safety statistics, Safety Sharing (TBM), Social & HR and SAP entries. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
 
 Stack: Node.js 24 + npm, NestJS 11 (Express), TypeScript strict, Prisma 7 (`@prisma/adapter-pg`), Better Auth with
 `@thallesp/nestjs-better-auth`, PostgreSQL, class-validator, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/swagger`,
@@ -205,7 +205,7 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
   Every activity write (create, update, delete, restore, force, inspection link, tag / crew sync) bumps the revision (`Cache::forever` equivalent) after the
   transaction commits; a rolled back write does not. Two users, two area sets, two roles or two days never share an entry.
 - **Env**: `THROTTLE_HEAVY_PER_MINUTE` (default 60) for `analytics/technical` (per user and route, in memory like the other limiters).
-- **Two man-hours labels** stay separate (K86): the technical `man_hours` / `work_hours` (532 for Aug 2026 Gas Analyzer) vs the monthly-statistics total (1,225, M8).
+- **Two man-hours labels** stay separate (K86): the technical `man_hours` / `work_hours` (532 for Aug 2026 Gas Analyzer) vs the monthly-statistics total (1,225, M8, done).
 
 ### Training (M5)
 
@@ -247,6 +247,19 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
 - **Lock order** (submission, area, unit): a submit or reopen locks the month first, then the area, then the units; a unit area change locks both areas (lowest id first) and refuses when a check of the unit lies in a submitted month.
 - **Env / migrations**: none. The unique-violation map gained the tool / shared equipment name and code indexes.
 - Not ported in M7: the xlsx / pdf exports (M10), the Laravel seeders and migration tests. Laravel has no attachments for these tables, so nothing was added to the attachable registry.
+
+### Inspections, incidents, statistics, TBM, Social & HR (M8)
+
+- **Routes** (all area scoped: another area's record is a 404, a write for an unreachable area is a 403; viewers hold `*.view` only; writes also need CSRF):
+  - `/checklist-templates` (`GET`, `POST`, `GET|PUT|DELETE /:id`, `POST /:id/publish`; permission module `inspection`). One Draft per area (partial unique index), a published template is versioned (the old one is archived), at least 3 items.
+  - `/inspections` (`GET`, `GET /stats`, `GET /:id`, `POST` (create limiter + Idempotency-Key), `PUT /:id` (optimistic `version`), `PATCH /:id/answers/:answerId`, `POST /:id/submit`, `POST /:id/acknowledge`, `DELETE /:id` with `{reason}`, `POST /:id/restore`, `DELETE /:id/force`). Numbers `INS-yyyy-nnnnn` come from `NumberService` at submit.
+  - `/incidents` (`GET`, `GET /options`, `GET /summary`, `GET /:id`, `POST` (Idempotency-Key), `PUT /:id`, `PATCH /:id/investigation` with `action` start / save / close, `DELETE`, `POST /:id/restore`, `DELETE /:id/force`; module `incident`). Number `INC-yyyy-nnnnn`; "Other" never counts as an accident.
+  - `GET /safety-statistics` (heavy-read limiter; range, YTD, charts) and `PUT /safety-statistics` (hours of an area and month, capped by manpower x days x `max_hours_per_day`). FR / SR rates live in `src/incidents/safety-rates.ts`.
+  - `/tbm-sessions` (`GET`, `GET /summary`, `GET /options`, `GET /repeat-check`, `GET /recap`, `GET /:id`, `POST` (create limiter + Idempotency-Key), `PUT`, `DELETE` with `{reason}`, `POST /:id/restore`, `DELETE /:id/force`; module `tbm`). `repeat-check` and `recap` are NOT wrapped in `data`, as in Laravel. A topic used in the same area within `tbm_repeat_days` (60, inclusive) needs `confirm_repeat`, enforced under `pg_advisory_xact_lock(15, area_id)`.
+  - `GET /social-hr/options`, `GET /social-hr`, `PUT /social-hr/manpower-plan`, `DELETE /social-hr/manpower-plan/:id`, `POST|PUT|DELETE /sap-entries` (module `social`). Local hiring is counted with the same manpower rule as Monthly Statistics.
+- **Attachables registered**: `inspection-answers` (images only, writes only while the inspection is a Draft; `imagesOnly` is new on the registry), `incidents`, `tbm-sessions`.
+- **Audit**: new subjects `incidents`, `safety-statistics`, `inspections` (+ answers), `checklist-templates` (+ items), `tbm-sessions` (+ attendees), `manpower-plans`, `sap-entries`. The registry got a `times` option so a `time` column logs as `HH:MM:SS`; incident worker changes are written with `logUpdated` (`src/activity-log/log-change.ts`).
+- **Env / migrations**: none (`THROTTLE_CREATE_PER_MINUTE` and `THROTTLE_HEAVY_PER_MINUTE` already exist). Exports of these modules are M10; the dashboard helpers are M9.
 
 ### Attachments and private storage (M3)
 
