@@ -22,7 +22,14 @@ import {
 import { concrete, listRoutes, type RouteInfo } from './helpers/routes';
 
 /** Routes any signed-in account may call (no permission): the account's own data. Everything else MUST declare one. */
-const AUTHENTICATED_ONLY = ['GET api/v1/me', 'PUT api/v1/me/password'];
+// activity-log checks the SUBJECT's permission inside the service (the subject comes from the query), meta lists are for any session
+const AUTHENTICATED_ONLY = [
+  'GET api/v1/activity-log',
+  'GET api/v1/me',
+  'GET api/v1/meta/attachment-limits',
+  'GET api/v1/meta/enums',
+  'PUT api/v1/me/password',
+];
 const key = (r: RouteInfo) => `${r.method} ${r.path}`;
 
 describe('Permissions', () => {
@@ -158,7 +165,7 @@ describe('Permissions', () => {
         expect([key(route), res.status, res.body]).toEqual([key(route), 403, { message: 'This action is unauthorized.' }]);
         checked++;
       }
-      expect(checked).toBe(5); // POST /users, PUT + DELETE /users/:id, POST /users/:id/reset-password, PUT /me
+      expect(checked).toBe(72); // 4 user routes + PUT /me (M1), 13 master slugs x 5 write routes, ppe criteria PUT, PUT /settings
     });
 
     it('a viewer can read /me, change their own password and cannot read the user list', async () => {

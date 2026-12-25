@@ -156,6 +156,11 @@ export class Browser {
     return this.prepare(this.agent.delete(url), withCsrf);
   }
 
+  /** DELETE with a JSON body (the force-delete routes). */
+  deleteWithBody(url: string, body: object, withCsrf = true) {
+    return this.prepare(this.agent.delete(url), withCsrf).send(body);
+  }
+
   get(url: string) {
     return this.prepare(this.agent.get(url), false);
   }
@@ -177,4 +182,36 @@ export function withEnv(vars: Record<string, string>): () => void {
       else process.env[k] = v;
     }
   };
+}
+
+/** The tables the M2 tests write to. Emptied before each spec file / test (throwaway test database only). */
+export const MASTER_TABLES = [
+  'activity_log',
+  'app_settings',
+  'document_counters',
+  'nest_idempotency_keys',
+  'attachments',
+  'training_records',
+  'training_requirements',
+  'ppe_criteria',
+  'ppe_items',
+  'ppe_check_types',
+  'ppe_categories',
+  'equipment',
+  'workers',
+  'contracts',
+  'trainings',
+  'incident_types',
+  'activity_categories',
+  'instrument_types',
+  'plant_areas',
+  'positions',
+  'areas',
+] as const;
+
+/** Empties the master tables (and, through CASCADE, anything that references them) of the throwaway test DB. */
+export async function resetMasterState(prisma: PrismaService): Promise<void> {
+  const url = process.env.DATABASE_URL ?? '';
+  if (!/_nest_test(\?|$)/.test(url)) throw new Error('resetMasterState only runs against *_nest_test');
+  await prisma.$executeRawUnsafe(`TRUNCATE ${MASTER_TABLES.join(', ')} RESTART IDENTITY CASCADE`);
 }

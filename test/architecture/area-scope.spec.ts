@@ -45,6 +45,10 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
+import { MASTER_SLUGS, buildMasterDefs } from '../../src/master/master.defs';
+import type { ClockService } from '../../src/common/clock/clock.service';
+import type { PrismaService } from '../../src/prisma/prisma.service';
+
 describe('area scoping is applied by every repository / service that touches an area-scoped table', () => {
   const models = areaScopedModels(readFileSync(join(ROOT, 'prisma', 'schema.prisma'), 'utf8'));
 
@@ -70,5 +74,18 @@ describe('area scoping is applied by every repository / service that touches an 
       .map((file) => ({ file: relative(ROOT, file).replace(/\\/g, '/'), hit: scopeViolations(readFileSync(file, 'utf8'), models) }))
       .filter((entry) => entry.hit.length > 0);
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('generic master definitions (dynamic delegates evade the source scan above)', () => {
+  const models = areaScopedModels(readFileSync(join(ROOT, 'prisma', 'schema.prisma'), 'utf8'));
+  const defs = buildMasterDefs({} as PrismaService, {} as ClockService);
+
+  it('defines every slug exactly once', () => {
+    expect(defs.map((d) => d.slug).sort()).toEqual([...MASTER_SLUGS].sort());
+  });
+
+  it('every definition whose table has an area_id declares areaScoped (and no other one does)', () => {
+    for (const def of defs) expect([def.slug, def.areaScoped === true]).toEqual([def.slug, models.includes(def.model)]);
   });
 });
