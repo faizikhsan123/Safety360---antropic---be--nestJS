@@ -1,9 +1,10 @@
 # SAFETY360 API (NestJS)
 
-NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M1**: M0 (scaffold, database
+NestJS port of the Laravel `../backend` (the reference oracle). This repository is at **milestone M2**: M0 (scaffold, database
 copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes) plus users, roles / permissions, area
-scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser). Everything else
-is still to port (see [docs/PARITY.md](docs/PARITY.md)).
+scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser), plus (M2) the
+soft-delete / blame / audit-log layer, document numbering, idempotency keys, settings, meta lists, the 13 master-data families
+and the change-history endpoint. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
 
 Stack: Node.js 24 + npm, NestJS 11 (Express), TypeScript strict, Prisma 7 (`@prisma/adapter-pg`), Better Auth with
 `@thallesp/nestjs-better-auth`, PostgreSQL, class-validator, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/swagger`,
@@ -31,6 +32,8 @@ createdb -U postgres safety360_nest
 psql -U postgres -d safety360_nest -f prisma/sql/laravel-schema.sql
 psql -U postgres -d safety360_nest -f prisma/sql/nest-owned/001_better_auth.sql
 psql -U postgres -d safety360_nest -f prisma/sql/nest-owned/002_rate_limits.sql
+# the nest-owned files are idempotent; apply them all, in order, with: npx ts-node scripts/apply-nest-sql.ts [--test]
+# (003 .., 004_blame_fks.sql, 005_idempotency_keys.sql are required from M2 on)
 ```
 
 Option B, a fresh copy from Laravel's **test** database (read-only on the source):
@@ -63,22 +66,22 @@ ignores), so they are preserved by **never letting Prisma manage migrations** an
 
 ## Environment variables
 
-| Variable | Meaning |
-| --- | --- |
-| `NODE_ENV` | `development` (default), `test`, `production`. Swagger is off in `production`. |
-| `PORT` | HTTP port (default 8004; Laravel dev uses 8003). |
-| `DATABASE_URL` | PostgreSQL URL of `safety360_nest` (never `safety360`). |
-| `BETTER_AUTH_SECRET` | >= 32 chars; signs sessions and the CSRF token and the known-device cookie. |
-| `BETTER_AUTH_URL` | Public base URL of this API. |
-| `FRONTEND_ORIGIN` | The single CORS-allowed origin (default `http://localhost:5173`). |
-| `TRUST_PROXY` | `true` behind a reverse proxy so the login throttle sees the real IP. |
-| `FRONTEND_URL` | React app URL used in the reset-password email link (default `http://localhost:5173`). |
-| `THROTTLE_API_PER_MINUTE` | Requests / minute / signed-in user on `/api/v1` (default 120, Laravel's `api` limiter). |
-| `THROTTLE_ACCOUNT_UPDATES_PER_MINUTE` | `PUT /me` + `PUT /me/password` budget per user (default 6). |
-| `THROTTLE_PASSWORD_RESET_PER_MINUTE` | `POST /forgot-password` + `/reset-password` budget per IP (default 6). |
-| `MAIL_MAILER` | `log` (default: render with Nodemailer, log it; the body is logged outside production only) or `smtp`. |
-| `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION` (`none`/`tls`/`ssl`), `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport (host required for `smtp`). |
-| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | Sender of every mail. |
+| Variable                                                                                           | Meaning                                                                                                |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `NODE_ENV`                                                                                         | `development` (default), `test`, `production`. Swagger is off in `production`.                         |
+| `PORT`                                                                                             | HTTP port (default 8004; Laravel dev uses 8003).                                                       |
+| `DATABASE_URL`                                                                                     | PostgreSQL URL of `safety360_nest` (never `safety360`).                                                |
+| `BETTER_AUTH_SECRET`                                                                               | >= 32 chars; signs sessions and the CSRF token and the known-device cookie.                            |
+| `BETTER_AUTH_URL`                                                                                  | Public base URL of this API.                                                                           |
+| `FRONTEND_ORIGIN`                                                                                  | The single CORS-allowed origin (default `http://localhost:5173`).                                      |
+| `TRUST_PROXY`                                                                                      | `true` behind a reverse proxy so the login throttle sees the real IP.                                  |
+| `FRONTEND_URL`                                                                                     | React app URL used in the reset-password email link (default `http://localhost:5173`).                 |
+| `THROTTLE_API_PER_MINUTE`                                                                          | Requests / minute / signed-in user on `/api/v1` (default 120, Laravel's `api` limiter).                |
+| `THROTTLE_ACCOUNT_UPDATES_PER_MINUTE`                                                              | `PUT /me` + `PUT /me/password` budget per user (default 6).                                            |
+| `THROTTLE_PASSWORD_RESET_PER_MINUTE`                                                               | `POST /forgot-password` + `/reset-password` budget per IP (default 6).                                 |
+| `MAIL_MAILER`                                                                                      | `log` (default: render with Nodemailer, log it; the body is logged outside production only) or `smtp`. |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION` (`none`/`tls`/`ssl`), `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport (host required for `smtp`).                                                             |
+| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`                                                              | Sender of every mail.                                                                                  |
 
 ## Commands
 
@@ -142,18 +145,30 @@ needs Node >= 24.9). Docs: `http://localhost:8004/docs/api` (JSON at `/docs/api.
   dotted keys and "(and N more errors)", 401 `{message:"Unauthenticated."}`, 403, 404 `The route x could not be found.`,
   419, 429 (`Too Many Attempts.` or the lockout body + `Retry-After`), 500 `Server Error`.
 - **Input normalisation**: a global interceptor does Laravel's `TrimStrings` + `ConvertEmptyStringsToNull` (not for passwords).
+- **M2 data layer** (`src/prisma/extensions/model-extension.ts`, `prisma.db`): `PrismaService` stays the raw client (M1 code); `prisma.db`
+  is the extended client. Reads of soft-deleted models add `deleted_at: null` unless the query names `deleted_at` itself
+  (`WITH_TRASHED` = `{deleted_at: undefined}`, `ONLY_TRASHED`). Writes go through model helpers `store / modify / trash / restore /
+forceDelete`, which set created_by / updated_by from the request context (AsyncLocalStorage) and write the `activity_log` row
+  (spatie format) inside the caller's transaction. Raw `create/update/delete` on a soft-deleted or audited model THROWS, so no
+  write can skip the audit trail. Registry of audited models: `audit-registry.ts` (a test compares it with the schema).
+- **Master data** (`src/master`): one engine (`MasterService`), one definition per slug (`master.defs.ts`: allow-listed columns,
+  validation spec + Laravel messages, filters, sorts, presenter) and one generated controller class per slug. Only columns listed in
+  a def's `fields` can be written (no body spreading). Defs on tables with `area_id` must declare `areaScoped` (architecture test).
+- **Idempotency** (`@Idempotent()` interceptor, table `nest_idempotency_keys`): UUID `Idempotency-Key`, 24 h, atomic claim by
+  `INSERT .. ON CONFLICT`, replay returns the stored 2xx body with `Idempotent-Replayed: true`. No M2 endpoint uses it yet
+  (Laravel applies it to later create routes); the first users are M4/M5 (activities, training records).
 - **Security headers**: helmet (strict CSP for the API, relaxed only under `/docs/api`); CORS closed except `FRONTEND_ORIGIN`.
 
 ### Packages beyond the plan (written reasons)
 
-| Package | Reason |
-| --- | --- |
-| `@nestjs/platform-express`, `reflect-metadata`, `rxjs`, `class-transformer` | Nest core requirements / ValidationPipe `transform`. |
-| `@prisma/adapter-pg`, `pg` | Prisma 7 requires a driver adapter; `pg` also serves the index-check script. |
-| `bcryptjs` | Pure-JS bcrypt (no native build on Windows) that verifies Laravel `$2y$` hashes. |
-| `helmet`, `cookie-parser` | Security headers; reading the XSRF / device cookies. |
-| `dotenv` | Load `.env` / `.env.test` (Nest's ConfigModule was dropped: a small typed `loadEnv()` suffices). |
-| `ts-node`, `ts-jest`, `typescript-eslint`, `eslint-config-prettier`, `eslint-plugin-prettier`, `globals`, `@eslint/js` | Scripts, Jest TS transform, lint toolchain. |
+| Package                                                                                                                | Reason                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `@nestjs/platform-express`, `reflect-metadata`, `rxjs`, `class-transformer`                                            | Nest core requirements / ValidationPipe `transform`.                                             |
+| `@prisma/adapter-pg`, `pg`                                                                                             | Prisma 7 requires a driver adapter; `pg` also serves the index-check script.                     |
+| `bcryptjs`                                                                                                             | Pure-JS bcrypt (no native build on Windows) that verifies Laravel `$2y$` hashes.                 |
+| `helmet`, `cookie-parser`                                                                                              | Security headers; reading the XSRF / device cookies.                                             |
+| `dotenv`                                                                                                               | Load `.env` / `.env.test` (Nest's ConfigModule was dropped: a small typed `loadEnv()` suffices). |
+| `ts-node`, `ts-jest`, `typescript-eslint`, `eslint-config-prettier`, `eslint-plugin-prettier`, `globals`, `@eslint/js` | Scripts, Jest TS transform, lint toolchain.                                                      |
 
 Version choices: NestJS **11** (not the newest 12) and Prisma **7.10** (the `latest` dist-tag of the CLI is already 8.0.1; the
 plan says Prisma 7, and `@prisma/client` latest is 7.10.1). `@nestjs/swagger@11` and `@nestjs/terminus@11` match Nest 11.
@@ -162,7 +177,7 @@ plan says Prisma 7, and `@prisma/client` latest is 7.10.1). `@nestjs/swagger@11`
 
 - [x] 422 bodies `{message, errors:{field:[msgs]}}` with dotted nested keys; Laravel message wording per rule.
 - [x] Success `{data}`; lists `{data, links:{first,last,prev,next}, meta:{current_page,from,last_page,links[],path,per_page,to,total}}`.
-- [x] Query conventions `filter[x]`, `sort=-field`, `per_page`, `page` with per-endpoint allow-lists (`include` arrives with the first endpoint that needs it, M2).
+- [x] Query conventions `filter[x]`, `sort=-field`, `per_page`, `page` with per-endpoint allow-lists and `include` (+ `xCount`, `xExists`) (M2).
 - [x] Out-of-area record => 404 (not 403); mutations by a viewer => 403; deactivated user rejected on every request.
 - [x] 36 raw partial unique indexes (19 exist in the current schema, see above): map P2002/23505 to 422 (mapping done; per-index wording is added with each family).
 - [ ] Soft deletes everywhere (restore / force) via one Prisma client extension, tested per model.
