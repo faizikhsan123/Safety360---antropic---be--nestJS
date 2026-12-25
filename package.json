@@ -22,7 +22,8 @@
     "prisma:generate": "prisma generate",
     "prisma:pull": "prisma db pull",
     "db:check-indexes": "ts-node scripts/check-partial-indexes.ts",
-    "db:seed": "ts-node scripts/seed-owner.ts"
+    "db:seed": "ts-node scripts/seed-owner.ts",
+    "db:apply-nest-sql": "ts-node scripts/apply-nest-sql.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.15",
@@ -40,6 +41,7 @@
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.7",
     "helmet": "^9.0.0",
+    "nodemailer": "^7.0.13",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"
@@ -53,6 +55,7 @@
     "@types/express": "^5.0.6",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/supertest": "^7.2.1",
     "dotenv": "^18.0.10",

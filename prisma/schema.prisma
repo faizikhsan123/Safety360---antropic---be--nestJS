@@ -173,6 +173,8 @@ model auth_user {
   isActive           Boolean        @default(true)
   mustChangePassword Boolean        @default(false)
   lastLoginAt        DateTime?      @db.Timestamptz(6)
+  deletedAt          DateTime?      @db.Timestamptz(6)
+  passwordChangedAt  DateTime?      @db.Timestamptz(6)
   auth_account       auth_account[]
   auth_session       auth_session[]
 }
@@ -1532,7 +1534,6 @@ model user_areas {
   created_at DateTime? @db.Timestamp(0)
   updated_at DateTime? @db.Timestamp(0)
   areas      areas     @relation(fields: [area_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "user_areas_area_id_foreign")
-  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "user_areas_user_id_foreign")
 
   @@id([user_id, area_id])
   @@index([area_id], map: "user_areas_area_id_index")
@@ -1659,7 +1660,6 @@ model users {
   training_requirements_training_requirements_updated_byTousers                 training_requirements[]        @relation("training_requirements_updated_byTousers")
   trainings_trainings_created_byTousers                                         trainings[]                    @relation("trainings_created_byTousers")
   trainings_trainings_updated_byTousers                                         trainings[]                    @relation("trainings_updated_byTousers")
-  user_areas                                                                    user_areas[]
   users_users_created_byTousers                                                 users?                         @relation("users_created_byTousers", fields: [created_by], references: [id], onUpdate: NoAction, map: "users_created_by_foreign")
   other_users_users_created_byTousers                                           users[]                        @relation("users_created_byTousers")
   users_users_updated_byTousers                                                 users?                         @relation("users_updated_byTousers", fields: [updated_by], references: [id], onUpdate: NoAction, map: "users_updated_by_foreign")

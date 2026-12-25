@@ -15,6 +15,7 @@ services:
       - ./prisma/sql/laravel-schema.sql:/docker-entrypoint-initdb.d/01-laravel-schema.sql:ro
       - ./prisma/sql/nest-owned/001_better_auth.sql:/docker-entrypoint-initdb.d/02-better-auth.sql:ro
       - ./prisma/sql/nest-owned/002_rate_limits.sql:/docker-entrypoint-initdb.d/03-rate-limits.sql:ro
+      - ./prisma/sql/nest-owned/003_users_m1.sql:/docker-entrypoint-initdb.d/04-users-m1.sql:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U safety360 -d safety360_nest']
       interval: 5s
