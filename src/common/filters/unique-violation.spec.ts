@@ -16,11 +16,11 @@ describe('uniqueViolationErrors', () => {
     ).toEqual({
       email: ['Email already used by another account'],
     });
-    expect(uniqueViolationErrors({ code: '23505', constraint: 'workers_uid_unique', detail: 'Key (uid)=(VTS-1) already exists.' })).toEqual(
-      {
-        uid: ['The uid has already been taken.'],
-      },
-    );
+    expect(
+      uniqueViolationErrors({ code: '23505', constraint: 'some_other_uid_unique', detail: 'Key (uid)=(VTS-1) already exists.' }),
+    ).toEqual({
+      uid: ['The uid has already been taken.'],
+    });
     expect(uniqueViolationErrors({ code: '23505', detail: 'Key (lower(email::text))=(x@y) already exists.' })).toEqual({
       email: ['The email has already been taken.'],
     });

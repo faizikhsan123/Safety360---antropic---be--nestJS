@@ -20,6 +20,8 @@ export interface RuleContext {
   /** Concrete dotted path being validated, e.g. `area_ids.0`. */
   path: string;
   input: Input;
+  /** The field carries `integer` / `numeric`, so `min` / `max` compare the value, not its length (Laravel's size rules). */
+  numeric: boolean;
   /** Looks up a custom message for a rule of this field. */
   message(rule: string, fallback: string): string;
 }
@@ -80,6 +82,8 @@ export function requiredIf(condition: (input: Input) => boolean): RuleFn {
 }
 
 const looseEqual = (a: unknown, b: unknown): boolean => String(a) === String(b);
+const isNumeric = (value: unknown): boolean =>
+  (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && /^[+-]?\d+(\.\d+)?$/.test(value));
 const length = (value: unknown): number | null =>
   typeof value === 'string' ? [...value].length : Array.isArray(value) ? value.length : null;
 
@@ -101,6 +105,9 @@ function builtIn(name: string, arg: string | undefined, value: unknown, ctx: Rul
       return [true, false, 0, 1, '0', '1'].includes(value as never) ? null : msg('boolean', `The ${attr} field must be true or false.`);
     case 'max': {
       const n = Number(arg);
+      if (ctx.numeric && isNumeric(value)) {
+        return Number(value) <= n ? null : msg('max', `The ${attr} field must not be greater than ${n}.`);
+      }
       const len = length(value);
       if (len === null || len <= n) return null;
       return msg(
@@ -112,6 +119,9 @@ function builtIn(name: string, arg: string | undefined, value: unknown, ctx: Rul
     }
     case 'min': {
       const n = Number(arg);
+      if (ctx.numeric && isNumeric(value)) {
+        return Number(value) >= n ? null : msg('min', `The ${attr} field must be at least ${n}.`);
+      }
       const len = length(value);
       if (len === null || len >= n) return null;
       return msg(
@@ -135,9 +145,9 @@ function builtIn(name: string, arg: string | undefined, value: unknown, ctx: Rul
       const index = Number(ctx.path.slice(siblingPath.length + 1));
       const siblings = getPath(ctx.input, siblingPath).value;
       if (!Array.isArray(siblings) || Number.isNaN(index)) return null;
-      return siblings.some((other, i) => i !== index && looseEqual(other, value))
-        ? msg('distinct', `The ${attr} field has a duplicate value.`)
-        : null;
+      const same = (other: unknown) =>
+        arg === 'ignore_case' ? String(other).toLowerCase() === String(value).toLowerCase() : looseEqual(other, value);
+      return siblings.some((other, i) => i !== index && same(other)) ? msg('distinct', `The ${attr} field has a duplicate value.`) : null;
     }
     default:
       throw new Error(`Unknown validation rule "${spec}"`);
@@ -157,18 +167,21 @@ export async function check(input: Input, spec: Spec, messages: Messages = {}): 
   for (const [pattern, rules] of Object.entries(spec)) {
     for (const path of expand(input, pattern)) {
       const { present, value } = getPath(input, path);
+      const names = rules.filter((r): r is string => typeof r === 'string');
       const ctx: RuleContext = {
         path,
         input,
+        numeric: names.some((n) => n === 'integer' || n === 'numeric'),
         message: (rule, fallback) => messages[`${path}.${rule}`] ?? messages[`${pattern}.${rule}`] ?? fallback,
       };
-      const names = rules.filter((r): r is string => typeof r === 'string');
       if (names.includes('sometimes') && !present) continue;
-      if (names.includes('nullable') && present && value === null) continue;
+      // Laravel: `nullable` + null skips every rule except the implicit ones (required, required_unless, present, ...)
+      const nullSkipped = names.includes('nullable') && present && value === null;
 
       for (const rule of rules) {
         const implicit = typeof rule === 'string' ? rule === 'required' : rule.implicit === true;
         if (!implicit && !present) continue;
+        if (!implicit && nullSkipped) continue;
 
         let result: string | string[] | null | undefined;
         if (typeof rule === 'function') result = await rule(value, ctx);
@@ -225,4 +238,99 @@ export const PASSWORD_MESSAGES: Messages = {
 export function boolInput(value: unknown, fallback: boolean): boolean {
   if (value === undefined || value === null) return fallback;
   return [true, 1, '1', 'true', 'on', 'yes'].includes(value as never);
+}
+
+// ---------- rule factories used by the master-data requests ----------
+
+/** `Rule::in([...])`: "The selected stat group is invalid." Non-scalar values never match. */
+export function inList(values: readonly string[]): RuleFn {
+  return (value, ctx) =>
+    (typeof value === 'string' || typeof value === 'number') && values.includes(String(value))
+      ? null
+      : ctx.message('in', `The selected ${attributeName(ctx.path)} is invalid.`);
+}
+
+/** `regex:/.../` */
+export function regex(pattern: RegExp): RuleFn {
+  return (value, ctx) =>
+    (typeof value === 'string' || typeof value === 'number') && pattern.test(String(value))
+      ? null
+      : ctx.message('regex', `The ${attributeName(ctx.path)} field format is invalid.`);
+}
+
+/** Parses a strict `Y-m-d` string; null when the shape or the calendar date is wrong (PHP createFromFormat overflow check). */
+export function parseYmd(value: unknown): Date | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date;
+}
+
+/** `date_format:Y-m-d` */
+export function dateYmd(): RuleFn {
+  return (value, ctx) =>
+    parseYmd(value) ? null : ctx.message('date_format', `The ${attributeName(ctx.path)} field must match the format Y-m-d.`);
+}
+
+/** `after_or_equal:<field>` for two Y-m-d fields (Laravel checkDateTimeOrder: a missing other field passes). */
+export function afterOrEqual(other: string): RuleFn {
+  return (value, ctx) => {
+    const first = parseYmd(value);
+    const otherValue = getPath(ctx.input, other).value;
+    if (otherValue === null || otherValue === undefined) return first ? null : fail();
+    const second = parseYmd(otherValue);
+    if (first && second && first.getTime() >= second.getTime()) return null;
+    return fail();
+    function fail(): string {
+      return ctx.message(
+        'after_or_equal',
+        `The ${attributeName(ctx.path)} field must be a date after or equal to ${attributeName(other)}.`,
+      );
+    }
+  };
+}
+
+/** `required_unless:<field>,<values>` (implicit). */
+export function requiredUnless(other: string, values: readonly string[]): RuleFn {
+  const rule: RuleFn = (value, ctx) => {
+    const current = getPath(ctx.input, other).value;
+    if (typeof current === 'string' && values.includes(current)) return null;
+    return isBlank(value)
+      ? ctx.message(
+          'required_unless',
+          `The ${attributeName(ctx.path)} field is required unless ${attributeName(other)} is in ${values.join(', ')}.`,
+        )
+      : null;
+  };
+  rule.implicit = true;
+  return rule;
+}
+
+/** `prohibited_if:<field>,<values>`. */
+export function prohibitedIf(other: string, values: readonly string[]): RuleFn {
+  return (value, ctx) => {
+    const current = getPath(ctx.input, other).value;
+    if (typeof current === 'string' && values.includes(current) && !isBlank(value)) {
+      return ctx.message('prohibited_if', `The ${attributeName(ctx.path)} field is prohibited when ${attributeName(other)} is ${current}.`);
+    }
+    return null;
+  };
+}
+
+/** `present` (implicit): the key must exist, even when empty. */
+export function present(): RuleFn {
+  const rule: RuleFn = (_value, ctx) =>
+    getPath(ctx.input, ctx.path).present ? null : ctx.message('present', `The ${attributeName(ctx.path)} field must be present.`);
+  rule.implicit = true;
+  return rule;
+}
+
+/**
+ * `Rule::exists($table, 'id')` (+ `->withoutTrashed()`, + extra column equality). The lookup is injected so this file stays
+ * free of Prisma. Non-integer values are skipped here: the `integer` rule reports them.
+ */
+export function existsIn(lookup: (id: bigint) => Promise<boolean>): RuleFn {
+  return async (value, ctx) => {
+    if (!/^[+-]?\d{1,18}$/.test(String(value))) return null;
+    return (await lookup(BigInt(String(value)))) ? null : ctx.message('exists', `The selected ${attributeName(ctx.path)} is invalid.`);
+  };
 }

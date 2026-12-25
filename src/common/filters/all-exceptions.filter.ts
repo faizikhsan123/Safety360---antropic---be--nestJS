@@ -19,6 +19,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       this.logger.error(`${req.method} ${req.path}: ${err.message}`, err.stack);
     }
     if (status === 429 && typeof body.retry_after === 'number') res.setHeader('Retry-After', String(body.retry_after));
+    else if (status === 429 && typeof body.message === 'string' && body.message.includes('Idempotency-Key'))
+      res.setHeader('Retry-After', '2');
     res.status(status).json(body);
   }
 

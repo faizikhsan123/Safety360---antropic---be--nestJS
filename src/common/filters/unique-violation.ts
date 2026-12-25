@@ -9,9 +9,38 @@ import type { Errors } from '../validation/rules';
  * Add an entry to UNIQUE_CONSTRAINTS when a request has its own wording; otherwise the field is read from the error and the
  * message is Laravel's `The <field> has already been taken.`
  */
+/** `MasterDataService::saving`: the unique index that fires in a race answers `<field> => Already exists`. */
+function masterUniqueConstraints(): Record<string, { field: string; message: string }> {
+  const entries: [string, string][] = [
+    ['areas_code_unique', 'code'],
+    ['positions_name_unique', 'name'],
+    ['plant_areas_name_unique', 'name'],
+    ['instrument_types_name_unique', 'name'],
+    ['activity_categories_name_unique', 'name'],
+    ['incident_types_name_unique', 'name'],
+    ['ppe_categories_name_unique', 'name'],
+    ['ppe_check_types_name_unique', 'name'],
+    ['ppe_items_name_unique', 'name'],
+    ['contracts_number_unique', 'number'],
+    ['workers_uid_unique', 'uid'],
+    ['equipment_tag_unique', 'tag'],
+    ['trainings_name_unique', 'name'],
+    // Laravel reports a code race on `name` (the controller default); the field that really collided is more useful
+    ['trainings_code_unique', 'code'],
+    ['users_email_lower_unique', 'email'],
+  ];
+  return Object.fromEntries(
+    entries.map(([name, field]) => [
+      name,
+      { field, message: field === 'email' ? 'Email already used by another account' : 'Already exists' },
+    ]),
+  );
+}
+
 export const UNIQUE_CONSTRAINTS: Readonly<Record<string, { field: string; message: string }>> = {
   auth_user_email_lower_unique: { field: 'email', message: 'Email already used by another account' },
   auth_user_pkey: { field: 'id', message: 'The id has already been taken.' },
+  ...masterUniqueConstraints(),
 };
 
 interface Found {

@@ -7,6 +7,8 @@ import { HttpException } from '@nestjs/common';
 export interface ListQueryOptions {
   allowedFilters: readonly string[];
   allowedSorts: readonly string[];
+  /** spatie `allowedIncludes()`: the relation names (`area`, plus the `areaCount` / `areaExists` variants spatie adds). [] = none allowed; omit to skip the check. */
+  allowedIncludes?: readonly string[];
   defaultPerPage?: number; // default 25
   maxPerPage?: number; // default 100
 }
@@ -39,6 +41,21 @@ const toPositiveInt = (value: unknown): number => {
 };
 
 export function parseListQuery(query: Record<string, unknown>, options: ListQueryOptions): ParsedListQuery {
+  // include (spatie checks includes first, then filters, then sorts)
+  if (options.allowedIncludes) {
+    const allowed = options.allowedIncludes.flatMap((name) => [name, `${name}Count`, `${name}Exists`]);
+    const requested = asStrings(query.include)
+      .flatMap((v) => v.split(','))
+      .map((v) => v.trim())
+      .filter((v) => v !== '');
+    const unknown = requested.filter((name) => !allowed.includes(name));
+    if (unknown.length > 0) {
+      throw badRequest(
+        'Requested include(s) `' + unknown.join(', ') + '` are not allowed. Allowed include(s) are `' + allowed.join(', ') + '`.',
+      );
+    }
+  }
+
   // filter
   const filters: Record<string, string[]> = {};
   const rawFilter = query.filter;
