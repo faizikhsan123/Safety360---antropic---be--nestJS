@@ -183,12 +183,12 @@ describe('Own password change, forgot and reset password', () => {
   });
 
   it('forgot-password answers before any account-dependent work (no timing oracle): the mail is sent after the response', async () => {
-    mail.delayMs = 300;
+    mail.delayMs = 2000;
     try {
       for (const email of [OWNER, 'nobody@vando.demo']) {
         const started = Date.now();
         await (await guest()).post('/forgot-password', { email }).expect(200);
-        expect(Date.now() - started).toBeLessThan(250); // the owner path alone costs a bcrypt hash plus the 300 ms mail
+        expect(Date.now() - started).toBeLessThan(1200); // the owner path alone would cost a bcrypt hash plus the 2,000 ms mail (a slow machine must not fail this)
       }
       expect(mail.sent).toHaveLength(0); // nothing happened yet when the owner's response went out
       await settle();
