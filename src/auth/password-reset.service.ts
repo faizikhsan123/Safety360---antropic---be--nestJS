@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import * as bcrypt from 'bcryptjs';
 import type { Request } from 'express';
@@ -34,10 +34,11 @@ const THROTTLE_SECONDS = 60;
  * failed attempt (wrong token) never consumes the real one.
  */
 @Injectable()
-export class PasswordResetService {
+export class PasswordResetService implements OnModuleDestroy {
   private readonly logger = new Logger(PasswordResetService.name);
   /** Compared against when the email is unknown so both paths cost one bcrypt check. Computed once. */
   private dummyHash: Promise<string> | null = null;
+  private readonly pending = new Set<Promise<void>>();
 
   constructor(
     @Inject(APP_ENV) private readonly env: AppEnv,
@@ -54,8 +55,29 @@ export class PasswordResetService {
     });
   }
 
-  /** Always resolves the same way: nothing reveals which emails exist. */
-  async forgot(email: string): Promise<void> {
+  /**
+   * "Forgot password?" answers before any account-dependent work happens: lookup, throttle check, bcrypt, DB write and mail
+   * all run after the response, so owner / viewer / unknown emails have the same latency (no timing oracle). The caller
+   * only gets `void`; failures are logged without the address or token.
+   */
+  requestLink(email: string): void {
+    const task = this.deliverLink(email)
+      .catch((error: unknown) => this.logger.error(`Reset link delivery failed: ${error instanceof Error ? error.message : String(error)}`))
+      .finally(() => this.pending.delete(task));
+    this.pending.add(task);
+  }
+
+  /** Resolves when every background delivery has finished (tests, graceful shutdown). */
+  async idle(): Promise<void> {
+    while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.idle();
+  }
+
+  /** The actual work of "forgot password"; resolves the same way for every email. */
+  private async deliverLink(email: string): Promise<void> {
     const user = await this.findByEmail(email);
     if (!user || !user.isActive || user.role !== ROLE_OWNER) return;
 
@@ -63,10 +85,12 @@ export class PasswordResetService {
     if (recent?.created_at && Date.now() - recent.created_at.getTime() < THROTTLE_SECONDS * 1000) return; // RESET_THROTTLED
 
     const token = randomBytes(32).toString('hex');
+    const hash = await hashPassword(token); // once
+    const now = new Date();
     await this.prisma.password_reset_tokens.upsert({
       where: { email: user.email },
-      create: { email: user.email, token: await hashPassword(token), created_at: new Date() },
-      update: { token: await hashPassword(token), created_at: new Date() },
+      create: { email: user.email, token: hash, created_at: now },
+      update: { token: hash, created_at: now },
     });
     try {
       await this.mail.send(resetPasswordMail(user.email, resetPasswordUrl(this.env.frontendUrl, token, user.email), EXPIRE_MINUTES));
@@ -79,10 +103,11 @@ export class PasswordResetService {
     const user = await this.findByEmail(input.email);
     const record = user ? await this.prisma.password_reset_tokens.findUnique({ where: { email: user.email } }) : null;
 
-    const fresh = record?.created_at != null && Date.now() < record.created_at.getTime() + EXPIRE_MINUTES * 60_000;
+    const fresh =
+      user?.isActive === true && record?.created_at != null && Date.now() < record.created_at.getTime() + EXPIRE_MINUTES * 60_000;
     const hash = fresh && record ? record.token : await this.dummy();
     const tokenOk = await bcrypt.compare(input.token, hash); // one bcrypt check on every path
-    if (!user || !record || !fresh || !tokenOk) throw validationException({ email: [INVALID] });
+    if (!user || !user.isActive || !record || !fresh || !tokenOk) throw validationException({ email: [INVALID] });
     if (user.role !== ROLE_OWNER) throw validationException({ email: [INVALID] }); // defence in depth: viewers have no reset flow
 
     await this.prisma.$transaction(async (tx) => {

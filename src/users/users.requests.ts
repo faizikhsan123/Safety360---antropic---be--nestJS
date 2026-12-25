@@ -180,7 +180,7 @@ export class AccountRequests {
     await validate(
       input,
       {
-        token: ['required', 'string'],
+        token: ['required', 'string', 'max:128'],
         email: ['required', 'string', 'email', 'max:255'],
         password: ['required', 'string', 'max:255', 'confirmed', passwordDefaults()],
       },

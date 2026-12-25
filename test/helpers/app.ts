@@ -16,10 +16,12 @@ export const VIEWER_PASSWORD = 'Secret123';
 export class FakeMail {
   sent: MailMessage[] = [];
   failWith: Error | null = null;
-  send(message: MailMessage): Promise<void> {
-    if (this.failWith) return Promise.reject(this.failWith);
+  /** Simulated SMTP latency. */
+  delayMs = 0;
+  async send(message: MailMessage): Promise<void> {
+    if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
+    if (this.failWith) throw this.failWith;
     this.sent.push(message);
-    return Promise.resolve();
   }
 }
 
@@ -110,7 +112,7 @@ export class Browser {
   readonly agent: ReturnType<typeof request.agent>;
   xsrf: string | null = null;
 
-  /** Client IP seen by the API (needs TRUST_PROXY=true in the app env: withEnv({ TRUST_PROXY: "true" })). */
+  /** Client IP seen by the API (needs TRUST_PROXY_HOPS=1 in the app env: withEnv({ TRUST_PROXY_HOPS: "1" })). */
   constructor(
     app: INestApplication,
     private ip?: string,

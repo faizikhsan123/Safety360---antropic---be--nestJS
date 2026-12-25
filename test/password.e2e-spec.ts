@@ -4,7 +4,7 @@
  */
 import type { INestApplication } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
-import { INVALID, SENT } from '../src/auth/password-reset.service';
+import { INVALID, PasswordResetService, SENT } from '../src/auth/password-reset.service';
 import {
   Browser,
   OWNER_PASSWORD,
@@ -28,7 +28,7 @@ describe('Own password change, forgot and reset password', () => {
   let ownerId: number;
 
   beforeAll(async () => {
-    restoreEnv = withEnv({ TRUST_PROXY: 'true', THROTTLE_ACCOUNT_UPDATES_PER_MINUTE: '100', THROTTLE_PASSWORD_RESET_PER_MINUTE: '100' });
+    restoreEnv = withEnv({ TRUST_PROXY_HOPS: '1', THROTTLE_ACCOUNT_UPDATES_PER_MINUTE: '100', THROTTLE_PASSWORD_RESET_PER_MINUTE: '100' });
     ctx = await createTestApp();
     app = ctx.app;
     mail = ctx.mail;
@@ -59,9 +59,11 @@ describe('Own password change, forgot and reset password', () => {
   const requestToken = async (email = OWNER): Promise<string> => {
     mail.sent = [];
     await (await guest()).post('/forgot-password', { email }).expect(200);
+    await settle();
     const url = new URL(/https?:\/\/\S+/.exec(mail.sent[0].text)![0]);
     return url.searchParams.get('token')!;
   };
+  const settle = () => ctx.app.get(PasswordResetService).idle();
   const passwordHash = async (userId: number) => (await ctx.prisma.auth_account.findFirstOrThrow({ where: { userId } })).password!;
   const change = (b: Browser, body: object) => b.put('/api/v1/me/password', body);
 
@@ -142,6 +144,7 @@ describe('Own password change, forgot and reset password', () => {
       const res = await (await guest()).post('/forgot-password', { email }).expect(200);
       expect(res.body).toEqual({ message: SENT });
     }
+    await settle();
     expect(SENT).toBe(
       'If this email belongs to the Super Admin account, a reset link has been sent. Viewers: ask the Super Admin to reset your password.',
     );
@@ -159,12 +162,15 @@ describe('Own password change, forgot and reset password', () => {
 
   it('forgot-password: a second request within 60 seconds sends nothing (broker throttle), a deactivated owner gets nothing', async () => {
     await (await guest()).post('/forgot-password', { email: OWNER }).expect(200);
+    await settle();
     await (await guest()).post('/forgot-password', { email: OWNER }).expect(200);
+    await settle();
     expect(mail.sent).toHaveLength(1);
 
     await ctx.prisma.password_reset_tokens.deleteMany({});
     await ctx.prisma.auth_user.update({ where: { id: ownerId }, data: { isActive: false } });
     await (await guest()).post('/forgot-password', { email: OWNER }).expect(200);
+    await settle();
     expect(mail.sent).toHaveLength(1);
   });
 
@@ -172,6 +178,24 @@ describe('Own password change, forgot and reset password', () => {
     mail.failWith = new Error('smtp down');
     const res = await (await guest()).post('/forgot-password', { email: OWNER }).expect(200);
     expect(res.body).toEqual({ message: SENT });
+    await settle();
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  it('forgot-password answers before any account-dependent work (no timing oracle): the mail is sent after the response', async () => {
+    mail.delayMs = 300;
+    try {
+      for (const email of [OWNER, 'nobody@vando.demo']) {
+        const started = Date.now();
+        await (await guest()).post('/forgot-password', { email }).expect(200);
+        expect(Date.now() - started).toBeLessThan(250); // the owner path alone costs a bcrypt hash plus the 300 ms mail
+      }
+      expect(mail.sent).toHaveLength(0); // nothing happened yet when the owner's response went out
+      await settle();
+      expect(mail.sent).toHaveLength(1);
+    } finally {
+      mail.delayMs = 0;
+    }
   });
 
   it('the stored reset token is a bcrypt hash of the emailed token, one row per email', async () => {
@@ -255,6 +279,26 @@ describe('Own password change, forgot and reset password', () => {
       .post('/reset-password', { token, email: OWNER, password: 'Reset2026x', password_confirmation: 'Reset2026x' })
       .expect(200);
     await session.get('/api/v1/me').expect(401);
+  });
+
+  it('a deactivated owner cannot reset with a still-valid token, and an over-long token is a validation error', async () => {
+    const token = await requestToken();
+    await ctx.prisma.auth_user.update({ where: { id: ownerId }, data: { isActive: false } });
+    const res = await (
+      await guest()
+    )
+      .post('/reset-password', { token, email: OWNER, password: 'Reset2026x', password_confirmation: 'Reset2026x' })
+      .expect(422);
+    expect(res.body.errors.email).toEqual([INVALID]);
+    expect(await bcrypt.compare(OWNER_PASSWORD, await passwordHash(ownerId))).toBe(true);
+    expect(await ctx.prisma.password_reset_tokens.count()).toBe(1); // not consumed
+
+    const long = await (
+      await guest()
+    )
+      .post('/reset-password', { token: 'a'.repeat(129), email: OWNER, password: 'Reset2026x', password_confirmation: 'Reset2026x' })
+      .expect(422);
+    expect(Object.keys(long.body.errors)).toEqual(['token']);
   });
 
   it('a viewer cannot use the reset flow even with a valid token row (defence in depth)', async () => {

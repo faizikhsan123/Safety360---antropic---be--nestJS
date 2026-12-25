@@ -23,7 +23,7 @@ export class PasswordResetController {
   @ApiOkResponse({ description: '{ message }' })
   async forgot(@Body() body: unknown): Promise<{ message: string }> {
     const { email } = await this.requests.forgotInput(body);
-    await this.reset.forgot(email);
+    this.reset.requestLink(email); // all account-dependent work happens after the response (no timing oracle)
     return { message: SENT };
   }
 
