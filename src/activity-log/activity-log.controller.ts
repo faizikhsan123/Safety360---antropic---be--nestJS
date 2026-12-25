@@ -1,6 +1,9 @@
-import { Controller, Get, Query, Req } from '@nestjs/common';
+import { Controller, Get, Inject, Query, Req } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { APP_ENV } from '../config/tokens';
+import type { AppEnv } from '../config/env';
+import { publicPath } from '../common/http/public-url';
 import type { AreaUser } from '../areas/area-access.service';
 import type { AuthedRequest } from '../auth/session.guard';
 import type { Paginated } from '../common/pagination/paginator';
@@ -10,7 +13,10 @@ import { ActivityLogService, type ActivityResource } from './activity-log.servic
 @ApiTags('Activity log')
 @Controller('activity-log')
 export class ActivityLogController {
-  constructor(private readonly service: ActivityLogService) {}
+  constructor(
+    private readonly service: ActivityLogService,
+    @Inject(APP_ENV) private readonly env: AppEnv,
+  ) {}
 
   /**
    * History of one record, newest first (paginated, default 25, max 100).
@@ -20,7 +26,6 @@ export class ActivityLogController {
    */
   @Get()
   index(@Req() req: Request, @Query() query: Record<string, unknown>): Promise<Paginated<ActivityResource>> {
-    const path = `${req.protocol}://${req.get('host') ?? 'localhost'}${req.originalUrl.split('?')[0]}`;
-    return this.service.history((req as AuthedRequest).authUser as AreaUser, query, path);
+    return this.service.history((req as AuthedRequest).authUser as AreaUser, query, publicPath(this.env, req));
   }
 }

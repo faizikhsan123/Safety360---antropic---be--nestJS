@@ -4,6 +4,9 @@ import type { Request } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
 import { RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
+import { APP_ENV } from '../config/tokens';
+import type { AppEnv } from '../config/env';
+import { publicPath } from '../common/http/public-url';
 import { ClockService } from '../common/clock/clock.service';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
 import type { Paginated } from '../common/pagination/paginator';
@@ -12,7 +15,6 @@ import type { Json } from './master.types';
 import { PpeCriteriaService } from './ppe-criteria.service';
 
 const userOf = (req: Request): AreaUser => (req as AuthedRequest).authUser as AreaUser;
-const pathOf = (req: Request): string => `${req.protocol}://${req.get('host') ?? 'localhost'}${req.originalUrl.split('?')[0]}`;
 
 /**
  * Laravel registers the same 7 routes for every standalone master table (routes/api.php, `$masters`):
@@ -25,13 +27,16 @@ export function createMasterController(slug: string): Type<unknown> {
   @ApiTags(slug)
   @Controller(slug)
   class GenericMasterController {
-    constructor(@Inject(MasterService) private readonly master: MasterService) {}
+    constructor(
+      @Inject(MasterService) private readonly master: MasterService,
+      @Inject(APP_ENV) private readonly env: AppEnv,
+    ) {}
 
     /** Paginated list. Query: filter[search], filter[trashed]=with|only, the slug's filters, sort, page, per_page (default 25, max 100). */
     @Get()
     @RequirePermission('master.view')
     index(@Req() req: Request, @Query() query: Record<string, unknown>): Promise<Paginated<Json>> {
-      return this.master.list(this.master.def(slug), userOf(req), query, pathOf(req));
+      return this.master.list(this.master.def(slug), userOf(req), query, publicPath(this.env, req));
     }
 
     @Post()
@@ -91,13 +96,14 @@ export class WorkersAvailableController {
   constructor(
     private readonly master: MasterService,
     private readonly clock: ClockService,
+    @Inject(APP_ENV) private readonly env: AppEnv,
   ) {}
 
   /** Active workers who have joined, for transaction forms. Query: area_id, page, per_page (default 25, max 100). */
   @Get()
   @RequirePermission('master.view')
   index(@Req() req: Request, @Query() query: Record<string, unknown>): Promise<Paginated<Json>> {
-    return this.master.availableWorkers(userOf(req), query, pathOf(req), this.clock.today());
+    return this.master.availableWorkers(userOf(req), query, publicPath(this.env, req), this.clock.today());
   }
 }
 

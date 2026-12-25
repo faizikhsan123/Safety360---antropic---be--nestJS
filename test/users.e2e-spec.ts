@@ -185,6 +185,22 @@ describe('Users and own account', () => {
     expect((await b.get('/api/v1/users?page=2&per_page=2').expect(200)).body.data[0].name).toBe('Budi');
   });
 
+  it('pagination links are built from BETTER_AUTH_URL, never from the Host / X-Forwarded-Host headers', async () => {
+    const b = await asOwner();
+    const res = await b.get('/api/v1/users?per_page=1').set('Host', 'evil.example').set('X-Forwarded-Host', 'evil.example').expect(200);
+    expect(res.body.meta.path).toBe('http://localhost:8004/api/v1/users');
+    expect(res.body.links.first).toBe('http://localhost:8004/api/v1/users?per_page=1&page=1');
+    expect(JSON.stringify(res.body)).not.toContain('evil.example');
+  });
+
+  it("a password longer than bcrypt's 72 bytes is refused instead of being silently truncated", async () => {
+    const b = await asOwner();
+    const tooLong = `Aa1${'é'.repeat(35)}`; // 3 + 70 = 73 bytes, but only 38 characters
+    const res = await b.post('/api/v1/users', newViewer({ password: tooLong })).expect(422);
+    expect(Object.keys(res.body.errors)).toEqual(['password']);
+    await b.post('/api/v1/users', newViewer({ password: `Aa1${'é'.repeat(34)}` })).expect(201); // exactly 71 bytes
+  });
+
   it('GET /users: an explicit sort wins over owner-first (spatie applies it first), per_page is capped, search escapes LIKE wildcards', async () => {
     await seedViewer(ctx.prisma, { name: 'Budi', email: 'budi@ptfi.demo' });
     await seedViewer(ctx.prisma, { name: '100% Sure', email: 'pct@ptfi.demo' });

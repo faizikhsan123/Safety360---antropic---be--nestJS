@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ROLE_OWNER } from '../auth/permissions';
+import { toBigIntId } from '../common/http/numeric-id.pipe';
 import type { SessionUser } from '../auth/session.guard';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -50,8 +51,9 @@ export class AreaAccessService {
   /** Gate `access-area`: owner always; a viewer only for an assigned area; null/unknown => false. */
   async canAccess(user: AreaUser, areaId: bigint | number | null | undefined): Promise<boolean> {
     if (user.role === ROLE_OWNER) return true;
-    if (areaId === null || areaId === undefined) return false;
-    return (await this.areaIds(user)).includes(BigInt(areaId));
+    const id = toBigIntId(areaId);
+    if (id === null) return false; // null / malformed / out of range never matches an area
+    return (await this.areaIds(user)).includes(id);
   }
 
   /** `Gate::authorize('access-area', $id)`: 403 `This action is unauthorized.` */
@@ -66,6 +68,15 @@ export class AreaAccessService {
   }
 
   /**
+   * `{ AND: [where, scope] }`: the caller's conditions AND the area scope. Prefer this to spreading `...scope` into `where`:
+   * a spread silently lets a later key of `where` (or the scope) overwrite the other when both use the same column
+   * (e.g. a client-chosen `area_id` filter replacing the viewer's `area_id IN (...)`).
+   */
+  async scopedWhere<W extends Record<string, unknown>>(user: AreaUser, where: W, column = 'area_id'): Promise<{ AND: [W, AreaWhere] }> {
+    return { AND: [where, await this.visibleTo(user, column)] };
+  }
+
+  /**
    * `Visibility::find`: one record through the area scope. Out of area or missing => the same 404 as an absent id.
    * `delegate` is a Prisma model delegate (`this.prisma.equipment`).
    */
@@ -75,8 +86,11 @@ export class AreaAccessService {
     id: bigint | number,
     options: { column?: string; where?: Record<string, unknown>; model: string },
   ): Promise<T> {
-    const scope = await this.visibleTo(user, options.column);
-    const row = await delegate.findFirst({ where: { id: BigInt(id), ...options.where, ...scope } });
+    const key = toBigIntId(id);
+    const row =
+      key === null
+        ? null
+        : await delegate.findFirst({ where: await this.scopedWhere(user, { id: key, ...options.where }, options.column) });
     if (!row) throw new NotFoundException(`No query results for model [App\\Models\\${options.model}] ${String(id)}`);
     return row;
   }

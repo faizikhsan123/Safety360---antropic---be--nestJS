@@ -1,6 +1,9 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { APP_ENV } from '../config/tokens';
+import type { AppEnv } from '../config/env';
+import { publicPath } from '../common/http/public-url';
 import { RequirePermission } from '../auth/require-permission.decorator';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
 import type { Paginated } from '../common/pagination/paginator';
@@ -21,6 +24,7 @@ export class UsersController {
   constructor(
     private readonly users: UsersService,
     private readonly requests: AccountRequests,
+    @Inject(APP_ENV) private readonly env: AppEnv,
   ) {}
 
   /**
@@ -32,7 +36,7 @@ export class UsersController {
   @ApiOkResponse({ description: '{ data: User[], links, meta }' })
   index(@Req() req: Request, @Query() query: Record<string, unknown>): Promise<Paginated<UserResource>> {
     const parsed = parseListQuery(query, { allowedFilters: USER_ALLOWED_FILTERS, allowedSorts: USER_ALLOWED_SORTS });
-    return this.users.list(parsed, `${req.protocol}://${req.get('host') ?? 'localhost'}${req.originalUrl.split('?')[0]}`);
+    return this.users.list(parsed, publicPath(this.env, req));
   }
 
   /** Add a read-only user. */

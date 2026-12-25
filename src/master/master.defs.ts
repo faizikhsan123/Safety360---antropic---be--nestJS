@@ -22,8 +22,6 @@ import type { Json, MasterDef, RequestContext, Row } from './master.types';
 import { AREA_GAS, EQUIPMENT_STATUSES, SHR_GROUP, STAT_GROUP, TNA_GROUP, TRAINING_GROUP } from './master-options';
 import { validationException } from '../common/validation/validation-factory';
 
-// @area-scope-exempt: the raw counts here (equipment activity_count / photos_count) run on equipment rows the caller already got through the area-scoped list; they expose a number, not tech_activities rows.
-
 /** The 13 slugs, in the order Laravel's routes/api.php lists them. */
 export const MASTER_SLUGS = [
   'contracts',
@@ -588,6 +586,7 @@ export function buildMasterDefs(prisma: PrismaService, _clock?: ClockService): M
           WHERE attachable_type = 'App\\Models\\Equipment' AND kind = 'photo' AND deleted_at IS NULL AND attachable_id IN (${Prisma.join(ids)})
           GROUP BY attachable_id`;
         photoRows.forEach((r) => photos.set(Number(r.id), r.n));
+        // @area-scope-exempt: counts per equipment row the caller already got through the area-scoped list; a number, not tech_activities rows
         const activityRows = await prisma.$queryRaw<{ id: bigint; n: number }[]>`SELECT tae.equipment_id AS id, count(*)::int AS n
           FROM tech_activity_equipment tae JOIN tech_activities ta ON ta.id = tae.tech_activity_id AND ta.deleted_at IS NULL
           WHERE tae.equipment_id IN (${Prisma.join(ids)}) GROUP BY tae.equipment_id`;

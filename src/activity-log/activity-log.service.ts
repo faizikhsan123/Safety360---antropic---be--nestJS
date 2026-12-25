@@ -3,6 +3,7 @@ import { AreaAccessService, type AreaUser } from '../areas/area-access.service';
 import { PermissionsService } from '../auth/permissions.service';
 import { ROLE_OWNER } from '../auth/permissions';
 import { toLaravelIso } from '../common/http/laravel-date';
+import { toBigIntId } from '../common/http/numeric-id.pipe';
 import { paginate, type Paginated } from '../common/pagination/paginator';
 import { validate, getPath, type RuleFn } from '../common/validation/rules';
 import { Prisma } from '../generated/prisma/client';
@@ -82,16 +83,17 @@ export class ActivityLogService {
     const isOwner = user.role === ROLE_OWNER;
     if (!(await this.permissions.can(user.role, subject.permission))) throw new ForbiddenException();
 
-    const exists = await this.visibleSubject(subject, user, id, isOwner);
+    const key = toBigIntId(id); // beyond bigint: no such record (404 for a viewer, an empty history for the owner)
+    const exists = key !== null && (await this.visibleSubject(subject, user, id, key, isOwner));
     if (!exists && !isOwner) throw new NotFoundException();
 
     const morph = `${MORPH_PREFIX}${subject.subject}`;
-    const or: Prisma.activity_logWhereInput[] = [{ subject_type: morph, subject_id: BigInt(id) }];
+    const or: Prisma.activity_logWhereInput[] = [{ subject_type: morph, subject_id: key ?? -1n }];
     const prefixes = new Map<string, string>();
     for (const [table, childSubject, foreignKey, prefix] of subject.children ?? []) {
       const childMorph = `${MORPH_PREFIX}${childSubject}`;
       prefixes.set(childMorph, prefix);
-      let childIds = await this.childIds(table, foreignKey, id);
+      let childIds = key === null ? [] : await this.childIds(table, foreignKey, key);
       // L1: a child row tied to a worker (training requirement exception) is shown to a viewer only when that worker is in one of the viewer's areas
       if (!isOwner && columnsOf(table).includes('worker_id')) childIds = await this.visibleWorkerChildren(table, childIds, user);
       or.push({ subject_type: childMorph, subject_id: { in: childIds } });
@@ -128,24 +130,24 @@ export class ActivityLogService {
   // ---------- visibility ----------
 
   /** `Visibility::query($model, $user, $user->isOwner())->whereKey($id)->exists()` */
-  private async visibleSubject(subject: AuditSubject, user: AreaUser, id: number, withTrashed: boolean): Promise<boolean> {
+  private async visibleSubject(subject: AuditSubject, user: AreaUser, id: number, key: bigint, withTrashed: boolean): Promise<boolean> {
     if (subject.table === 'auth_user') {
+      if (id > 2_147_483_647) return false; // auth_user.id is an int4
       return (await this.prisma.auth_user.count({ where: { id, ...(withTrashed ? {} : { deletedAt: null }) } })) > 0;
     }
     const scoped = columnsOf(subject.table).includes('area_id') && subject.table !== 'areas';
-    const scope = scoped ? await this.areas.visibleTo(user) : {};
+    const where = { id: key, ...(withTrashed ? { deleted_at: undefined } : {}) };
     const delegate = (this.prisma.db as unknown as Record<string, { count(a: unknown): Promise<number> }>)[subject.table];
-    return (await delegate.count({ where: { id: BigInt(id), ...(withTrashed ? { deleted_at: undefined } : {}), ...scope } })) > 0;
+    return (await delegate.count({ where: scoped ? await this.areas.scopedWhere(user, where) : where })) > 0;
   }
 
-  private async childIds(table: string, foreignKey: string, id: number): Promise<bigint[]> {
+  private async childIds(table: string, foreignKey: string, id: bigint): Promise<bigint[]> {
     const delegate = (this.prisma.db as unknown as Record<string, { findMany(a: unknown): Promise<{ id: bigint }[]> }>)[table];
-    return (await delegate.findMany({ where: { [foreignKey]: BigInt(id), deleted_at: undefined }, select: { id: true } })).map((r) => r.id);
+    return (await delegate.findMany({ where: { [foreignKey]: id, deleted_at: undefined }, select: { id: true } })).map((r) => r.id);
   }
 
   private async visibleWorkerChildren(table: string, ids: bigint[], user: AreaUser): Promise<bigint[]> {
     if (ids.length === 0) return ids;
-    const scope = await this.areas.visibleTo(user);
     const delegate = (
       this.prisma.db as unknown as Record<string, { findMany(a: unknown): Promise<{ id: bigint; worker_id: bigint | null }[]> }>
     )[table];
@@ -156,7 +158,7 @@ export class ActivityLogService {
         ? []
         : (
             await this.prisma.db.workers.findMany({
-              where: { id: { in: workerIds }, deleted_at: undefined, ...scope },
+              where: await this.areas.scopedWhere(user, { id: { in: workerIds }, deleted_at: undefined }),
               select: { id: true },
             })
           ).map((w) => String(w.id)),
@@ -200,14 +202,18 @@ export class ActivityLogService {
       const list = [...set];
       let found: { id: number | bigint; name: string }[] = [];
       if (table === 'auth_user') {
-        found = await this.prisma.auth_user.findMany({ where: { id: { in: list } }, select: { id: true, name: true } });
+        found = await this.prisma.auth_user.findMany({
+          where: { id: { in: list.filter((v) => Number.isInteger(v) && v >= 1 && v <= 2_147_483_647) } },
+          select: { id: true, name: true },
+        });
       } else if (columnsOf(table).includes('name')) {
-        const scope = columnsOf(table).includes('area_id') && table !== 'areas' ? await this.areas.visibleTo(user) : {};
+        const scoped = columnsOf(table).includes('area_id') && table !== 'areas';
         const delegate = (this.prisma.db as unknown as Record<string, { findMany(a: unknown): Promise<{ id: bigint; name: string }[]> }>)[
           table
         ];
+        const base = { id: { in: list.flatMap((v) => toBigIntId(v) ?? []) }, deleted_at: undefined }; // logged values may be anything
         found = await delegate.findMany({
-          where: { id: { in: list.map(BigInt) }, deleted_at: undefined, ...scope },
+          where: scoped ? await this.areas.scopedWhere(user, base) : base,
           select: { id: true, name: true },
         });
       }

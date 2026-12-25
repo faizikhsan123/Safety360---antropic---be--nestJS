@@ -1,6 +1,7 @@
 import { HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AreaAccessService, type AreaUser } from '../areas/area-access.service';
 import { ClockService } from '../common/clock/clock.service';
+import { toBigIntId } from '../common/http/numeric-id.pipe';
 import { paginate, type Paginated } from '../common/pagination/paginator';
 import { parseListQuery, type ParsedListQuery } from '../common/query/list-query';
 import { validate } from '../common/validation/rules';
@@ -78,12 +79,11 @@ export class MasterService {
 
   /** `MasterDataController::findRecord`: the (area scoped) query, optionally with deleted rows; 404 when missing. */
   async findRecord(def: MasterDef, user: AreaUser, id: number, withTrashed = false): Promise<Row> {
-    const scope = def.areaScoped ? await this.areas.visibleTo(user) : {};
+    const key = toBigIntId(id);
+    const conditions = { id: key ?? -1n, ...(withTrashed ? WITH_TRASHED : {}) }; // a malformed id matches nothing -> 404
     const row = await this.tables(this.prisma.db)
       .table(def.model)
-      .findFirst({
-        where: { id: BigInt(id), ...(withTrashed ? WITH_TRASHED : {}), ...scope },
-      });
+      .findFirst({ where: def.areaScoped ? await this.areas.scopedWhere(user, conditions) : conditions });
     if (!row) throw this.notFound(def, id);
     return row;
   }
@@ -259,7 +259,7 @@ export class MasterService {
     const and: Row[] = [await this.areas.visibleTo(user), { status: 'Active', join_date: { lte: new Date(`${today}T00:00:00Z`) } }];
     if (query.area_id !== undefined && query.area_id !== null && query.area_id !== '') {
       await validate({ area_id: query.area_id }, { area_id: ['integer'] });
-      and.push({ area_id: BigInt(intval(query.area_id)) });
+      and.push({ area_id: toBigIntId(intval(query.area_id)) ?? -1n }); // out of range / negative: no such area, empty list
     }
     const where: Row = { AND: and };
     const delegate = this.tables(this.prisma.db).table(def.model);
