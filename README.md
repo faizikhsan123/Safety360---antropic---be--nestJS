@@ -4,7 +4,7 @@ NestJS port of the Laravel `../backend` (the reference oracle). This repository 
 copy, Better Auth + a Laravel-compatible auth facade, health, Swagger, error shapes) plus users, roles / permissions, area
 scoping, own account, forgot / reset password and the common list infrastructure (paginator, query parser), plus (M2) the
 soft-delete / blame / audit-log layer, document numbering, idempotency keys, settings, meta lists, the 13 master-data families
-and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history, plus (M5) training requirements, training records and the training pages, plus (M6) PPE (inspections, observations, stock, issues, receipts, cards), plus (M7) tools and shared equipment (catalog, stock, inspections, monthly checks, submissions), plus (M8) checklist templates, Daily Safety Inspection, incidents, monthly safety statistics, Safety Sharing (TBM), Social & HR and SAP entries. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
+and the change-history endpoint, plus (M3) attachments on private file storage, plus (M4) the technical activity log with its analytics, PMI coverage and tag history, plus (M5) training requirements, training records and the training pages, plus (M6) PPE (inspections, observations, stock, issues, receipts, cards), plus (M7) tools and shared equipment (catalog, stock, inspections, monthly checks, submissions), plus (M8) checklist templates, Daily Safety Inspection, incidents, monthly safety statistics, Safety Sharing (TBM), Social & HR and SAP entries, plus (M9) the dashboard, plus (M10a) Tech Docs. Everything else is still to port (see [docs/PARITY.md](docs/PARITY.md)).
 
 Stack: Node.js 24 + npm, NestJS 11 (Express), TypeScript strict, Prisma 7 (`@prisma/adapter-pg`), Better Auth with
 `@thallesp/nestjs-better-auth`, PostgreSQL, class-validator, `@nestjs/throttler`, `@nestjs/terminus`, `@nestjs/swagger`,
@@ -83,7 +83,7 @@ ignores), so they are preserved by **never letting Prisma manage migrations** an
 | `THROTTLE_PASSWORD_RESET_PER_MINUTE`                                                               | `POST /forgot-password` + `/reset-password` budget per IP (default 6).                                                                                                                                      |
 | `STORAGE_ROOT`                                                                                     | Private upload root (default `<cwd>/storage/private`, git-ignored). Same relative layout as Laravel `storage/app/private`, so point it at that folder to keep existing files. Back it up with the database. |
 | `THROTTLE_CREATE_PER_MINUTE`                                                                       | `POST /attachments` (and later create routes) per user and route (default 30, Laravel `create` limiter).                                                                                                    |
-| `THROTTLE_UPLOAD_PER_MINUTE`                                                                       | Tech Docs uploads per user (default 10, Laravel `uploads`); declared now, first used in M10.                                                                                                                |
+| `THROTTLE_UPLOAD_PER_MINUTE`                                                                       | Tech Docs uploads per user (default 10, Laravel `uploads`); used by the Tech Docs upload (M10a).                                                                                                                |
 | `MAIL_MAILER`                                                                                      | `log` (default: render with Nodemailer, log recipient + subject only; refused in production) or `smtp`.                                                                                                     |
 | `MAIL_LOG_BODY`                                                                                    | `true` also logs the mail text (the reset link!) with the log mailer. Development only; refused in production.                                                                                              |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION` (`none`/`tls`/`ssl`), `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport (host required for `smtp`).                                                                                                                                                                  |
@@ -269,6 +269,22 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
 - **Query caps** (tested, cold cache, owner / viewer): summary <= 65 queries (measured 58 / 61 in the worst reminder week), each chart <= 12 (measured 8 to 9). Counting uses `PrismaService`'s `query` log event.
 - **Env / migrations**: none. `ToolsModule` now exports `ToolStockService` and `ToolInspectionService`.
 
+### Tech Docs (M10a)
+
+- **Routes** (`src/tech-docs/`, all behind the session; writes also CSRF): `GET /api/v1/tech-docs/roots`, `GET .../browse?folder_id|area_id&page&per_page`, `GET .../search?q&area_id&page&per_page` (`heavy-read` limiter),
+  `GET .../files/:id`, `GET .../files/:id/download|preview` (the `file` limiter, 300/min, replaces `api`, like Laravel's `throttle:300,1`); `techdoc.view`.
+  `POST .../folders`, `PUT .../folders/:id`, `POST .../folders/:id/move`, `DELETE .../folders/:id`, `POST .../files` (multipart `file` + `folder_id` or `area_id`;
+  `uploads` limiter, 10/min per user, `THROTTLE_UPLOAD_PER_MINUTE`), `PUT .../files/:id`, `POST .../files/:id/move`, `DELETE .../files/:id`; `techdoc.manage` (the owner; a viewer only reads).
+- **Roots** are the areas with code `GAS` ("Gas") and `IC` ("ER"), not rows. A user sees the roots of their own areas; anything in another area is 404 (never 403). Folders nest 5 deep; names are unique per place, case-insensitively, among live rows
+  (checked in the service and by the two partial unique indexes, a race answers 422 too); a move stays inside one root, never into its own subtree, and keeps the depth limit; every write locks its rows (`FOR UPDATE`, ids in order).
+- **Upload**: Multer disk storage into `STORAGE_ROOT/.tmp`, one `file`, 10 MB; a Content-Length above 10 MB + 256 KB is a JSON 413 before reading. The content decides: `%PDF-` at offset 0 (client name and mime type are ignored). The display name is cleaned
+  (no path parts, control or illegal characters, 150 chars, always ends with `.pdf`) and the bytes go to `tech-docs/{area_id}/{yyyy}/{mm}/{uuid}.pdf` (same layout as Laravel; the DB keeps the relative path, the SHA-256 and size). The file is removed again if the insert fails.
+- **Download / preview**: `Content-Type: application/pdf` is a constant, `Content-Disposition` attachment / inline with an escaped name (`filename` + `filename*=utf-8''`), `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`,
+  `Cross-Origin-Resource-Policy: same-origin`. Permission and area are checked on every request; a stored path goes through `StorageService.resolvePath` (no `..`, no leading dot, stays inside the root); a row of another disk, or missing bytes, is 404.
+- **Delete** is soft: a folder delete gives the folder and its whole subtree the SAME `deleted_at` (a later restore can find them) and writes one `subtree_deleted` history row; bytes stay on disk. Both models are audited (`created / updated / deleted`; the storage path, disk and hash stay out of the history).
+- **Proxy**: the reverse proxy must accept request bodies of at least 21 MB on `POST /api/v1/attachments` (20 MB file + framing; Caddy `request_body max_size 21MB`, nginx `client_max_body_size 21m`), and 11 MB on `POST /api/v1/tech-docs/files`. The API answers 413 itself above its own ceilings.
+- **Env / migrations**: none (`THROTTLE_UPLOAD_PER_MINUTE` already existed). The `AttachableRegistry` is complete: all 12 parents of Laravel's `safety360.attachables` are registered (Laravel has no `tools` parent either).
+
 ### Attachments and private storage (M3)
 
 - **Routes** (all behind the session; `POST/PUT/DELETE` also CSRF): `GET /api/v1/attachments?filter[attachable_type]&filter[attachable_id]`,
@@ -334,7 +350,7 @@ plan says Prisma 7, and `@prisma/client` latest is 7.10.1). `@nestjs/swagger@11`
       PM 442 h, CM 90 h, YTD 6,810.5, TNA 63.9%, 9 TBM sessions).
 - [ ] Exports: xlsx cap 20,000 rows; PDF cap 1,000 rows, shared browser, concurrency 2, 30 s timeout.
 - [x] Uploads on private storage with the same relative paths; magic-byte check; 3 images + 2 files per record (M3, for the parents that exist: equipment, workers, trainings).
-- [ ] Throttles: login, password-reset 6/min, account-update, api (done, M1); `create` 30/min and the attachment `file` stream 300/min (done, M3); `uploads` 10/min is declared (first user: Tech Docs, M10); `heavy-read` 60/min on `analytics/technical` (done, M4); exports (later milestones).
+- [ ] Throttles: login, password-reset 6/min, account-update, api (done, M1); `create` 30/min and the attachment `file` stream 300/min (done, M3); `uploads` 10/min on the Tech Docs upload (done, M10a); `heavy-read` 60/min on `analytics/technical` (done, M4); exports (later milestones).
 - [ ] Record real Laravel responses as golden fixtures before porting each family.
 - [ ] Enums stay text columns + TS constants; no Prisma enums.
 - [ ] 405 for a wrong method on a known route (Nest answers 404 today).

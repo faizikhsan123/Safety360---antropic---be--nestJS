@@ -172,7 +172,7 @@ describe('Permissions', () => {
         expect([key(route), res.status, res.body]).toEqual([key(route), 403, { message: 'This action is unauthorized.' }]);
         checked++;
       }
-      expect(checked).toBe(181); // 29 M8 writes (4 checklist templates, 8 inspections, 6 incidents, PUT safety-statistics, 5 TBM, 2 manpower plan, 3 SAP entries), 42 M7 writes (5 tool categories, 5 tools, 5 receipts, 3 issues, 3 templates, 7 inspections, 5 shared-equipment categories, 7 units + checks, 2 submissions), 20 PPE writes (M6: 5 inspection, 5 observation, 2 not-applicable, 3 issue, 5 receipt), 9 training writes (M5), 4 user routes + PUT /me (M1), 13 master slugs x 5 write routes, ppe criteria PUT, PUT /settings, 3 attachment writes (M3), 6 tech-activity writes (M4)
+      expect(checked).toBe(189); // 8 M10a writes (4 Tech Docs folder routes, 4 file routes), 29 M8 writes (4 checklist templates, 8 inspections, 6 incidents, PUT safety-statistics, 5 TBM, 2 manpower plan, 3 SAP entries), 42 M7 writes (5 tool categories, 5 tools, 5 receipts, 3 issues, 3 templates, 7 inspections, 5 shared-equipment categories, 7 units + checks, 2 submissions), 20 PPE writes (M6: 5 inspection, 5 observation, 2 not-applicable, 3 issue, 5 receipt), 9 training writes (M5), 4 user routes + PUT /me (M1), 13 master slugs x 5 write routes, ppe criteria PUT, PUT /settings, 3 attachment writes (M3), 6 tech-activity writes (M4)
     });
 
     it('a viewer can read /me, change their own password and cannot read the user list', async () => {
