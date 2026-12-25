@@ -106,6 +106,38 @@ Not ported in M2, with the reason:
 - Timestamps of `activity_log.created_at` (whole seconds in Nest, like the `timestamp(0)` column).
 - Decimal columns: none of the M2 resources emits a decimal.
 
+## Security hardening round 3 (after the M0+M1 review)
+
+Done (details in README, "Production start-up checks" and the Architecture notes):
+
+- **Forgot-password timing**: the endpoint answers before any account-dependent work; lookup, throttle check, one bcrypt hash,
+  the upsert and the mail run after the response (same body, same latency for owner / viewer / unknown email).
+- **Fail-closed environment**: a missing `NODE_ENV` is `production`; production refuses to boot with `MAIL_MAILER=log`,
+  `MAIL_LOG_BODY=true`, a `CHANGE_ME` secret, non-https `BETTER_AUTH_URL` / `FRONTEND_ORIGIN` / `FRONTEND_URL`, or no explicit
+  proxy configuration. Mail bodies / reset links are never logged unless `MAIL_LOG_BODY=true` (development).
+- **Dependencies**: `nodemailer` 7 -> 11.2.0 (all advisories gone; `jsonTransport` / SMTP API unchanged for our use).
+  `npm audit --omit=dev` is 0 after two `overrides` (`effect` 3.22.6, `mysql2` ^3.27.0) on the Prisma CLI's transitive pins; see the report
+  below for why they are not runtime-reachable and why Prisma 8 is not taken.
+- **Device cookie** `s360_device` is `userId.expiry.passwordChangedAt.hmac` (v2): bound to the user, expires, dies on password change.
+  Old v1 cookies (plain HMAC of the id) no longer validate: users simply lose the "known device" shortcut once, at their next sign-in a
+  new cookie is issued. Cleared when a deactivated account signs in or uses an open session.
+- **Login lock race**: reserve-then-refund counting; a 16-way parallel burst runs exactly 5 password checks.
+- **Throttle keys** hash the email (`sha256` hex), so 254-character emails fit `varchar(255)`; no schema change.
+- **Proxy trust**: `TRUST_PROXY_HOPS` (0-5) or `TRUST_PROXY_CIDRS`; `TRUST_PROXY=true` stays as a development alias for 1 hop.
+- **Area scope**: `scopedWhere()`, `toBigIntId()` (404 instead of 500 for malformed / out-of-range ids), per-call architecture test.
+- **Strict test** that Better Auth's native routes answer exactly 404 (GET `/api/auth/ok`, `/api/auth/get-session`, POST
+  `/api/auth/sign-in/email` with a valid CSRF cookie + header).
+- Info items: reset `token` max 128, password limit counted in bytes (72), pagination links from `BETTER_AUTH_URL`, the reset flow
+  rejects inactive accounts.
+
+Deviations from Laravel (intentional, security): passwords longer than 72 bytes are refused (Laravel's `max:255` would silently
+truncate in bcrypt); pagination `path` / links use the configured public URL instead of the request host; `token` max 128.
+
+Not done, documented only: CSRF token session binding (the double-submit token is signed but not tied to the session id),
+`must_change_password` enforcement on every route (it is only reported to the SPA, as in Laravel), image digest pinning in the
+Dockerfile / compose, an absolute (non-sliding) session lifetime, and the L3 lockout design (an attacker who knows the email can
+lock the account for 15 minutes; this is Laravel's behaviour and the known-device cookie is the mitigation).
+
 ## Still to port
 
 | Milestone                                                  | Endpoint families (Laravel controllers)                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Laravel tests to port                                                                                                                                                                    |

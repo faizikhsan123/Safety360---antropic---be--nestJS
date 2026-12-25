@@ -68,20 +68,38 @@ ignores), so they are preserved by **never letting Prisma manage migrations** an
 
 | Variable                                                                                           | Meaning                                                                                                |
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `NODE_ENV`                                                                                         | `development` (default), `test`, `production`. Swagger is off in `production`.                         |
+| `NODE_ENV`                                                                                         | `production` (DEFAULT when unset: fail closed), `development`, `test`. Swagger is off in `production`. |
 | `PORT`                                                                                             | HTTP port (default 8004; Laravel dev uses 8003).                                                       |
 | `DATABASE_URL`                                                                                     | PostgreSQL URL of `safety360_nest` (never `safety360`).                                                |
 | `BETTER_AUTH_SECRET`                                                                               | >= 32 chars; signs sessions and the CSRF token and the known-device cookie.                            |
-| `BETTER_AUTH_URL`                                                                                  | Public base URL of this API.                                                                           |
-| `FRONTEND_ORIGIN`                                                                                  | The single CORS-allowed origin (default `http://localhost:5173`).                                      |
-| `TRUST_PROXY`                                                                                      | `true` behind a reverse proxy so the login throttle sees the real IP.                                  |
-| `FRONTEND_URL`                                                                                     | React app URL used in the reset-password email link (default `http://localhost:5173`).                 |
+| `BETTER_AUTH_URL`                                                                                  | Public base URL of this API (also the base of pagination links). `https://` in production.            |
+| `FRONTEND_ORIGIN`                                                                                  | The single CORS-allowed origin (default `http://localhost:5173`). `https://` in production.            |
+| `TRUST_PROXY_HOPS`                                                                                 | Number of reverse proxies in front of the API (0-5), e.g. `2` for Cloudflare + Caddy. REQUIRED in production. |
+| `TRUST_PROXY_CIDRS`                                                                                | Alternative to hops: comma list of proxy IPs / CIDRs (`10.0.0.0/8,loopback`). Not together with hops.   |
+| `TRUST_PROXY`                                                                                      | Deprecated: `true` = 1 hop. Ignored in production (set `TRUST_PROXY_HOPS`).                            |
+| `FRONTEND_URL`                                                                                     | React app URL used in the reset-password email link (default `http://localhost:5173`). `https://` in production. |
 | `THROTTLE_API_PER_MINUTE`                                                                          | Requests / minute / signed-in user on `/api/v1` (default 120, Laravel's `api` limiter).                |
 | `THROTTLE_ACCOUNT_UPDATES_PER_MINUTE`                                                              | `PUT /me` + `PUT /me/password` budget per user (default 6).                                            |
 | `THROTTLE_PASSWORD_RESET_PER_MINUTE`                                                               | `POST /forgot-password` + `/reset-password` budget per IP (default 6).                                 |
-| `MAIL_MAILER`                                                                                      | `log` (default: render with Nodemailer, log it; the body is logged outside production only) or `smtp`. |
+| `MAIL_MAILER`                                                                                      | `log` (default: render with Nodemailer, log recipient + subject only; refused in production) or `smtp`. |
+| `MAIL_LOG_BODY`                                                                                    | `true` also logs the mail text (the reset link!) with the log mailer. Development only; refused in production. |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION` (`none`/`tls`/`ssl`), `MAIL_USERNAME`, `MAIL_PASSWORD` | SMTP transport (host required for `smtp`).                                                             |
 | `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME`                                                              | Sender of every mail.                                                                                  |
+
+### Production start-up checks
+
+`loadEnv()` refuses to boot (all problems listed at once, no secrets printed) when `NODE_ENV=production` (also the default
+when `NODE_ENV` is missing) and any of these holds: `MAIL_MAILER=log`; `MAIL_LOG_BODY=true`; `BETTER_AUTH_SECRET` contains
+`CHANGE_ME`; `BETTER_AUTH_URL`, `FRONTEND_ORIGIN` or `FRONTEND_URL` is not `https://`; neither `TRUST_PROXY_HOPS` nor
+`TRUST_PROXY_CIDRS` is set (every client would share the proxy's IP, which breaks the per-IP login throttle); or
+`TRUST_PROXY_HOPS=0` while the public URLs are https (the API speaks plain HTTP, so a proxy must be terminating TLS).
+
+Reverse proxy cheat sheet: Express resolves `req.ip` by walking `X-Forwarded-For` from the right and skipping the trusted hops.
+Cloudflare -> Caddy -> API is **2 hops** (`TRUST_PROXY_HOPS=2`: Caddy is the socket peer, Cloudflare's edge IP is the second
+hop, the browser IP is what is left). With Caddy only: `1`. Direct (no proxy, dev): `0`. If the proxy addresses are stable,
+`TRUST_PROXY_CIDRS` (e.g. Caddy's network plus Cloudflare's published ranges) is stricter than a hop count because a client can
+never be mistaken for a proxy. Make sure the API port is reachable only from the proxy, otherwise a client can forge
+`X-Forwarded-For` and dodge the login throttle.
 
 ## Commands
 
@@ -119,13 +137,17 @@ needs Node >= 24.9). Docs: `http://localhost:8004/docs/api` (JSON at `/docs/api.
   a non-public route declares neither (except the allow-listed own-account routes). The user -> role link is `auth_user.role`
   (`model_has_roles` is not written; the cut-over script must generate it).
 - **Area scoping**: `AreaAccessService` (`areaIds`, `canAccess`, `authorize` -> 403, `visibleTo(user)` -> Prisma `where` fragment,
-  `findVisibleOrFail` -> 404 with Laravel's model message). `test/architecture/area-scope.spec.ts` scans `src/` and fails when a file
-  touches a table that has an `area_id` column without using these helpers (or an `@area-scope-exempt: reason` comment).
+  `scopedWhere(user, where)` -> `{ AND: [where, scope] }`, `findVisibleOrFail` -> 404 with Laravel's model message). Prefer
+  `scopedWhere` to spreading `...scope` (a spread lets a same-named key overwrite the scope). Ids from the client go through
+  `toBigIntId()` (null = malformed / beyond bigint => 404 or an empty result, never a 500). `test/architecture/area-scope.spec.ts`
+  scans `src/` PER CALL (the helper must be in the same class member as the query; delegates through any receiver, `table('x')`,
+  `['x']` lookups and raw SQL count) and fails when a call touches a table with an `area_id` column without a helper, unless a
+  file-level `@area-scope-exempt: reason` (first 40 lines) or a call-level one (within 6 lines above) says why.
 - **Limiters** (`src/common/http/limiters.ts`, in-memory, single process): `api` 120/min/user (all authenticated routes), `login`
   30/min/IP, `password-reset` 6/min/IP (forgot + reset share one bucket), `account-update` 6/min/user (PUT /me + PUT /me/password
   share one bucket). Opt in with `@Limiter('name')`. Behind several processes these need a shared store (see PARITY).
-- **Mail**: `MailService` (Nodemailer). `MAIL_MAILER=log` renders the message and logs it (body only outside production);
-  `smtp` sends. The reset link carries a 256-bit random token stored bcrypt-hashed in `password_reset_tokens` (60 min, one row
+- **Mail**: `MailService` (Nodemailer 11). `MAIL_MAILER=log` renders the message and logs recipient + subject only (never the body
+  or the reset link; `MAIL_LOG_BODY=true` is an explicit development opt-in); `smtp` sends. The reset link carries a 256-bit random token stored bcrypt-hashed in `password_reset_tokens` (60 min, one row
   per email, 60 s resend throttle, compare-and-delete inside the password transaction, only the owner account can reset).
 - **List helpers**: `src/common/pagination/paginator.ts` (Laravel `LengthAwarePaginator` + UrlWindow, `{data,links,meta}`) and
   `src/common/query/list-query.ts` (`filter[x]`, `sort=-field`, `per_page` max 100, `page`, with allow-lists; unknown -> 400 with
@@ -135,12 +157,17 @@ needs Node >= 24.9). Docs: `http://localhost:8004/docs/api` (JSON at `/docs/api.
 - **Sessions**: cookie `s360.session_token` (httpOnly, SameSite=Lax, secure in production), 120 min idle, sliding.
 - **CSRF**: `GET /sanctum/csrf-cookie` sets a readable `XSRF-TOKEN` (signed double-submit token). Every non-GET must echo it
   in `X-XSRF-TOKEN` (axios `withXSRFToken` does) or the answer is `419 {"message":"CSRF token mismatch."}`.
-- **Passwords**: bcrypt via `bcryptjs`, cost 12, written with the `$2y$` prefix; `$2y$`/`$2a$`/`$2b$` all verify, so Laravel
+- **Passwords**: at most 72 BYTES (bcrypt ignores the rest; checked in bytes, so emoji / accents count more), bcrypt via `bcryptjs`, cost 12, written with the `$2y$` prefix; `$2y$`/`$2a$`/`$2b$` all verify, so Laravel
   hashes work unchanged and a Laravel rollback can still read new hashes.
 - **Login throttle** (port of `LoginRequest`/`LoginThrottle`): 5 failures per email+IP => 429 with `retry_after` for 60 s;
   20 failures per account/hour => 15 min lock; the 180-day `s360_device` cookie skips the per-account lock; `POST /login`
   is also limited to 30/min per IP. Counters are in Postgres (`nest_rate_limits`; expired rows are purged at boot and every
-  10 minutes). A successful password reset clears the account and email + IP counters and locks, like Laravel.
+  10 minutes). Counting is reserve-then-refund: an attempt takes its slot BEFORE the password check (so a parallel burst cannot
+  run more than 5 checks per window) and gives it back for a deactivated account or an internal error. Keys hold a sha256 of the
+  email, never the address (a 254 character email fits). The device cookie is `userId.expiry.passwordChangedAt.hmac`: it is bound to
+  the user, expires with its 180 days and stops working when the password changes or is reset; it is cleared when a deactivated
+  account tries to sign in or uses an open session. Logout keeps it on purpose (it protects the legitimate owner from being
+  locked out by someone hammering the account). A successful password reset clears the account and email + IP counters and locks, like Laravel.
 - **Errors**: one global filter + `ValidationPipe` factory produce Laravel bodies: 422 `{message, errors:{field:[..]}}` with
   dotted keys and "(and N more errors)", 401 `{message:"Unauthenticated."}`, 403, 404 `The route x could not be found.`,
   419, 429 (`Too Many Attempts.` or the lockout body + `Retry-After`), 500 `Server Error`.
@@ -157,6 +184,10 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
 - **Idempotency** (`@Idempotent()` interceptor, table `nest_idempotency_keys`): UUID `Idempotency-Key`, 24 h, atomic claim by
   `INSERT .. ON CONFLICT`, replay returns the stored 2xx body with `Idempotent-Replayed: true`. No M2 endpoint uses it yet
   (Laravel applies it to later create routes); the first users are M4/M5 (activities, training records).
+- **Forgot password** answers `200` before doing any account-dependent work (lookup, throttle check, one bcrypt hash, DB write, mail run
+  after the response), so owner / viewer / unknown emails have the same latency. The reset flow also refuses deactivated accounts and
+  tokens longer than 128 characters.
+- **Pagination links** are built from `BETTER_AUTH_URL`, not from the `Host` header.
 - **Security headers**: helmet (strict CSP for the API, relaxed only under `/docs/api`); CORS closed except `FRONTEND_ORIGIN`.
 
 ### Packages beyond the plan (written reasons)
