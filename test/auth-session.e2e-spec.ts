@@ -3,9 +3,13 @@
  * sign-in parts of SecurityRound2Test (M2 lockout). Time is moved with `travel()` (shifts the throttle expiries).
  */
 import type { INestApplication } from '@nestjs/common';
+import type { Auth } from '../src/auth/auth';
+import { AuthService } from '@thallesp/nestjs-better-auth';
 import { ALL_PERMISSIONS } from '../src/auth/permissions';
-import { LOGIN_LIMITS, deviceToken } from '../src/auth/facade/login-throttle';
+import { LOGIN_LIMITS, accountKey, deviceToken, ipKey, isKnownDevice } from '../src/auth/facade/login-throttle';
 import { loadEnv } from '../src/config/env';
+import { RateLimiterService } from '../src/auth/facade/rate-limiter.service';
+import { UsersService } from '../src/users/users.service';
 import {
   Browser,
   OWNER_EMAIL,
@@ -30,7 +34,7 @@ describe('Sign-in throttles, sessions and deactivation', () => {
   let ownerId: number;
 
   beforeAll(async () => {
-    restoreEnv = withEnv({ TRUST_PROXY: 'true', THROTTLE_API_PER_MINUTE: '1000' });
+    restoreEnv = withEnv({ TRUST_PROXY_HOPS: '1', THROTTLE_API_PER_MINUTE: '1000' });
     ctx = await createTestApp();
     app = ctx.app;
   });
@@ -173,7 +177,10 @@ describe('Sign-in throttles, sessions and deactivation', () => {
   it('a successful sign-in sets the known-device cookie (HttpOnly, Lax, 180 days, not Secure outside production)', async () => {
     const res = await attempt(OWNER_EMAIL, OWNER_PASSWORD);
     const cookie = ([] as string[]).concat(res.headers['set-cookie']).find((c) => c.startsWith(`${LOGIN_LIMITS.deviceCookie}=`))!;
-    expect(cookie).toContain(deviceToken(ownerId, loadEnv().authSecret));
+    const value = decodeURIComponent(/^s360_device=([^;]+)/.exec(cookie)![1]);
+    const owner = await ctx.prisma.auth_user.findUniqueOrThrow({ where: { id: ownerId } });
+    expect(isKnownDevice(value, owner, loadEnv().authSecret)).toBe(true);
+    expect(value).toMatch(/^\d+\.\d+\.\d+\.[0-9a-f]{64}$/); // userId.expiry.passwordChangedAt.hmac
     expect(cookie).toMatch(/HttpOnly/i);
     expect(cookie).toMatch(/SameSite=Lax/i);
     expect(cookie).not.toMatch(/Secure/i);
@@ -182,7 +189,17 @@ describe('Sign-in throttles, sessions and deactivation', () => {
   });
 
   it('the device cookie is Secure in production', () => {
-    expect(loadEnv({ ...process.env, NODE_ENV: 'production' }).cookieSecure).toBe(true);
+    const prod = {
+      ...process.env,
+      NODE_ENV: 'production',
+      MAIL_MAILER: 'smtp',
+      MAIL_HOST: 'smtp.x.test',
+      BETTER_AUTH_URL: 'https://api.x.test',
+      FRONTEND_ORIGIN: 'https://app.x.test',
+      FRONTEND_URL: 'https://app.x.test',
+      TRUST_PROXY_HOPS: '2',
+    };
+    expect(loadEnv(prod).cookieSecure).toBe(true);
     expect(loadEnv({ ...process.env, NODE_ENV: 'test' }).cookieSecure).toBe(false);
   });
 
@@ -194,9 +211,11 @@ describe('Sign-in throttles, sessions and deactivation', () => {
 
     expect((await attempt(OWNER_EMAIL, OWNER_PASSWORD, '10.7.0.2')).status).toBe(429);
     expect((await attempt(OWNER_EMAIL, OWNER_PASSWORD, '10.7.0.2', 'forged')).status).toBe(429);
-    expect((await attempt(OWNER_EMAIL, OWNER_PASSWORD, '10.7.0.2', deviceToken(viewerId, secret))).status).toBe(429);
+    expect(
+      (await attempt(OWNER_EMAIL, OWNER_PASSWORD, '10.7.0.2', deviceToken({ id: viewerId, passwordChangedAt: null }, secret))).status,
+    ).toBe(429);
 
-    const device = deviceToken(ownerId, secret);
+    const device = deviceToken(await ctx.prisma.auth_user.findUniqueOrThrow({ where: { id: ownerId } }), secret);
     expect((await attempt(OWNER_EMAIL, OWNER_PASSWORD, '10.7.0.3', device)).status).toBe(200); // the owner's own browser
 
     for (const i of [1, 2, 3, 4]) expect((await attempt(OWNER_EMAIL, `wrong${i}`, '10.7.0.4', device)).status).toBe(422);
@@ -274,5 +293,80 @@ describe('Sign-in throttles, sessions and deactivation', () => {
     expect((await again.post('/login', { email: 'viewer@example.test', password: 'Changed2026' }).expect(200)).body.data.role).toBe(
       'viewer',
     );
+  });
+
+  // ---- security hardening round 3 ----
+
+  it('the device cookie is bound to the user, expires, and dies with a password change (L1)', async () => {
+    const secret = loadEnv().authSecret;
+    const res = await attempt(OWNER_EMAIL, OWNER_PASSWORD);
+    const raw = ([] as string[]).concat(res.headers['set-cookie']).find((c) => c.startsWith(`${LOGIN_LIMITS.deviceCookie}=`))!;
+    const cookie = decodeURIComponent(/^s360_device=([^;]+)/.exec(raw)![1]);
+    const before = await ctx.prisma.auth_user.findUniqueOrThrow({ where: { id: ownerId } });
+    expect(isKnownDevice(cookie, before, secret)).toBe(true);
+    expect(isKnownDevice(cookie, { id: ownerId + 1, passwordChangedAt: before.passwordChangedAt }, secret)).toBe(false); // other user
+    expect(isKnownDevice(cookie, before, secret, Date.now() + 181 * 24 * 3600 * 1000)).toBe(false); // expired
+    expect(isKnownDevice(`${cookie.slice(0, -1)}${cookie.endsWith('0') ? '1' : '0'}`, before, secret)).toBe(false); // tampered mac
+    expect(isKnownDevice(cookie.replace(/^\d+/, String(ownerId + 1)), before, secret)).toBe(false); // edited id
+
+    await new Promise((resolve) => setTimeout(resolve, 1100)); // passwordChangedAt has second resolution in the cookie
+    await ctx.app.get(UsersService).setPassword(ownerId, 'Changed2026x', false);
+    const after = await ctx.prisma.auth_user.findUniqueOrThrow({ where: { id: ownerId } });
+    expect(isKnownDevice(cookie, after, secret)).toBe(false); // the old cookie no longer proves anything
+
+    // ... so it no longer skips the account lock either
+    for (const n of [1, 2, 3, 4, 5]) for (const i of [1, 2, 3, 4]) await attempt(OWNER_EMAIL, `wrong${i}`, `10.18.${n}.1`);
+    expect((await attempt(OWNER_EMAIL, 'Changed2026x', '10.18.9.1', cookie)).status).toBe(429);
+  });
+
+  it('a deactivated account gets its device cookie cleared on sign-in', async () => {
+    const viewer = (await seedViewer(ctx.prisma, { email: 'gone@example.test', areaIds: [gas] }))!;
+    const cookie = deviceToken(await ctx.prisma.auth_user.findUniqueOrThrow({ where: { id: viewer.id } }), loadEnv().authSecret);
+    await ctx.prisma.auth_user.update({ where: { id: viewer.id }, data: { isActive: false } });
+    const res = await attempt('gone@example.test', VIEWER_PASSWORD, '10.19.0.1', cookie);
+    expect(res.status).toBe(422);
+    const cleared = ([] as string[]).concat(res.headers['set-cookie'] ?? []).find((c) => c.startsWith(`${LOGIN_LIMITS.deviceCookie}=`));
+    expect(cleared).toMatch(/Expires=Thu, 01 Jan 1970/);
+  });
+
+  it('a parallel burst of wrong passwords cannot overshoot the 5-attempt budget (reserve-then-refund, L2)', async () => {
+    const signIn = jest.spyOn(ctx.app.get(AuthService<Auth>).api, 'signInEmail');
+    try {
+      const results = await Promise.all(Array.from({ length: 16 }, () => attempt(OWNER_EMAIL, 'wrong-password-1', '10.20.0.1')));
+      const statuses = results.map((r) => r.status);
+      expect(statuses.filter((s) => s === 422)).toHaveLength(4);
+      expect(statuses.filter((s) => s === 429)).toHaveLength(12);
+      expect(signIn).toHaveBeenCalledTimes(5); // only the budget's worth of password checks ever ran
+    } finally {
+      signIn.mockRestore();
+    }
+    expect((await attempt(OWNER_EMAIL, OWNER_PASSWORD, '10.20.0.1')).status).toBe(429); // locked, even with the right password
+    await travel(ctx.prisma, 61);
+    expect((await attempt(OWNER_EMAIL, OWNER_PASSWORD, '10.20.0.1')).status).toBe(200);
+  });
+
+  it('a deactivated account or a successful sign-in gives its reserved hit back / clears the counters', async () => {
+    await seedViewer(ctx.prisma, { email: 'off@example.test', isActive: false });
+    for (let i = 0; i < 8; i++) expect((await attempt('off@example.test', VIEWER_PASSWORD, '10.21.0.1')).status).toBe(422);
+    expect(await ctx.app.get(RateLimiterService).attempts(ipKey('off@example.test', '10.21.0.1'))).toBe(0);
+    await attempt(OWNER_EMAIL, 'wrong-1', '10.21.0.2');
+    expect((await attempt(OWNER_EMAIL, OWNER_PASSWORD, '10.21.0.2')).status).toBe(200);
+    expect(await ctx.app.get(RateLimiterService).attempts(ipKey(OWNER_EMAIL, '10.21.0.2'))).toBe(0);
+  });
+
+  it('a 254 character email fits the throttle table: keys hash the email part (L5)', async () => {
+    const email = `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(57)}.com`;
+    expect(email).toHaveLength(254);
+    const ip = '2001:0db8:85a3:0000:0000:8a2e:0370:7334';
+    expect(ipKey(email, ip).length).toBeLessThan(200);
+    expect(`${accountKey(null, email)}|lock`.length).toBeLessThan(120);
+    expect(ipKey(email, ip)).not.toContain('aaaa');
+    expect(ipKey(email.toUpperCase(), ip)).toBe(ipKey(email, ip)); // case-insensitive like the login itself
+    const res = await attempt(email, 'wrong-password-1', '10.22.0.1');
+    expect(res.status).toBe(422);
+    expect(res.body.errors.email).toEqual(['Incorrect email or password.']);
+    const keys = (await ctx.prisma.nest_rate_limits.findMany()).map((r) => r.key);
+    expect(keys.some((k) => k.startsWith('login|'))).toBe(true);
+    expect(keys.every((k) => !k.includes(email))).toBe(true);
   });
 });

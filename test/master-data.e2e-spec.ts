@@ -119,7 +119,7 @@ describe('Master data (generic controller)', () => {
   let ic: number;
 
   beforeAll(async () => {
-    restoreEnv = withEnv({ THROTTLE_API_PER_MINUTE: '100000', TRUST_PROXY: 'true' });
+    restoreEnv = withEnv({ THROTTLE_API_PER_MINUTE: '100000', TRUST_PROXY_HOPS: '1' });
     ctx = await createTestApp();
     app = ctx.app;
   });

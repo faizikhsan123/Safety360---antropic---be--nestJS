@@ -12,8 +12,9 @@ export interface MailMessage {
 
 /**
  * Nodemailer behind one small interface (Laravel Mail / Notification equivalent).
- *  MAIL_MAILER=log   (default) renders the mail with the JSON transport and writes it to the log. The body (it holds the
- *                    reset link) is only logged outside production; in production just recipient and subject are.
+ *  MAIL_MAILER=log   (default) renders the mail with the JSON transport and logs recipient + subject only. The body holds
+ *                    the reset link, so it is logged only with the explicit dev opt-in MAIL_LOG_BODY=true (refused at boot
+ *                    in production, and ignored here as a second guard).
  *  MAIL_MAILER=smtp  sends through MAIL_HOST / MAIL_PORT / MAIL_ENCRYPTION / MAIL_USERNAME / MAIL_PASSWORD.
  * Tests replace this provider with a recorder.
  */
@@ -46,11 +47,9 @@ export class MailService {
       html: message.html,
     })) as { message?: unknown };
     if (mail.mailer === 'log') {
-      this.logger.log(
-        this.env.nodeEnv === 'production'
-          ? `(log mailer) mail to ${message.to}: ${message.subject}`
-          : `(log mailer) mail to ${message.to}: ${message.subject}\n${message.text}\n[rendered ${typeof info.message === 'string' ? info.message.length : 0} bytes]`,
-      );
+      const rendered = typeof info.message === 'string' ? info.message.length : 0;
+      const line = `(log mailer) mail to ${message.to}: ${message.subject} [rendered ${rendered} bytes, body not logged]`;
+      this.logger.log(this.env.mailLogBody && this.env.nodeEnv !== 'production' ? `${line}\n${message.text}` : line);
     }
   }
 }

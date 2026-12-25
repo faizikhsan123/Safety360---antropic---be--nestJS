@@ -14,7 +14,7 @@ export const ROOT_ROUTES = ['sanctum/csrf-cookie', 'login', 'logout', 'forgot-pa
 export function configureApp(app: INestApplication): void {
   const env = app.get<AppEnv>(APP_ENV);
   const express = app.getHttpAdapter().getInstance() as import('express').Express;
-  if (env.trustProxy) express.set('trust proxy', 1);
+  if (env.trustProxy !== false) express.set('trust proxy', env.trustProxy); // hop count or CIDR list, never a bare `true`
   express.disable('x-powered-by');
   // Laravel / PHP query strings: filter[search]=x and sort=-name need the nested (qs) parser; Express 5 defaults to the flat one.
   express.set('query parser', 'extended');

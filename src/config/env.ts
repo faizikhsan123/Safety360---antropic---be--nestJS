@@ -5,8 +5,14 @@ export interface AppEnv {
   authSecret: string;
   authUrl: string;
   frontendOrigin: string;
-  trustProxy: boolean;
+  /**
+   * Express `trust proxy` value: `false` (no proxy, req.ip is the socket peer), a hop count (TRUST_PROXY_HOPS, e.g. 2 for
+   * Cloudflare + Caddy) or a list of proxy CIDRs / addresses (TRUST_PROXY_CIDRS).
+   */
+  trustProxy: false | number | string[];
   cookieSecure: boolean;
+  /** MAIL_LOG_BODY=true prints the rendered mail text (it holds the reset link) with the log mailer. Never allowed in production. */
+  mailLogBody: boolean;
   /** React app URL, used to build the reset-password link in the email (Laravel FRONTEND_URL). */
   frontendUrl: string;
   /** Requests per minute per signed-in user on every authenticated route (Laravel THROTTLE_API_PER_MINUTE). */
@@ -63,10 +69,75 @@ function loadMailEnv(get: (name: string) => string | undefined): MailEnv {
   };
 }
 
+const MAX_PROXY_HOPS = 5;
+const CIDR = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]+)(?:\/\d{1,3})?$/;
+const PROXY_KEYWORDS = ['loopback', 'linklocal', 'uniquelocal'];
+
+/**
+ * TRUST_PROXY_HOPS (integer 0..5) or TRUST_PROXY_CIDRS (comma separated addresses / CIDRs / loopback|linklocal|uniquelocal),
+ * not both. The legacy TRUST_PROXY=true means one hop. A bare `true` for Express would trust every X-Forwarded-For entry, so
+ * it is never produced.
+ */
+function loadTrustProxy(get: (name: string) => string | undefined): { value: AppEnv['trustProxy']; explicit: boolean } {
+  const hopsRaw = get('TRUST_PROXY_HOPS');
+  const cidrRaw = get('TRUST_PROXY_CIDRS');
+  if (hopsRaw !== undefined && cidrRaw !== undefined) throw new Error('Set only one of TRUST_PROXY_HOPS and TRUST_PROXY_CIDRS');
+  if (cidrRaw !== undefined) {
+    const list = cidrRaw
+      .split(',')
+      .map((v) => v.trim())
+      .filter((v) => v !== '');
+    if (list.length === 0 || list.some((v) => !PROXY_KEYWORDS.includes(v) && !CIDR.test(v))) {
+      throw new Error('TRUST_PROXY_CIDRS must be a comma separated list of IP addresses / CIDRs');
+    }
+    return { value: list, explicit: true };
+  }
+  if (hopsRaw !== undefined) {
+    const hops = Number(hopsRaw);
+    if (!/^\d+$/.test(hopsRaw) || hops > MAX_PROXY_HOPS) throw new Error(`TRUST_PROXY_HOPS must be an integer from 0 to ${MAX_PROXY_HOPS}`);
+    return { value: hops === 0 ? false : hops, explicit: true };
+  }
+  const legacy = get('TRUST_PROXY');
+  if (legacy !== undefined) return { value: legacy === 'true' ? 1 : false, explicit: false };
+  return { value: false, explicit: false };
+}
+
+const isHttps = (url: string): boolean => {
+  try {
+    return new URL(url).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
+/** Production refuses to boot on a configuration that is unsafe or clearly inconsistent. All problems are listed at once. */
+function assertProductionSafe(env: AppEnv, trust: { explicit: boolean }): void {
+  const problems: string[] = [];
+  if (env.mail.mailer === 'log') problems.push('MAIL_MAILER=log does not deliver mail (reset links would never arrive); use smtp');
+  if (env.mailLogBody) problems.push('MAIL_LOG_BODY must not be enabled');
+  if (env.authSecret.includes('CHANGE_ME')) problems.push('BETTER_AUTH_SECRET still contains the CHANGE_ME placeholder');
+  for (const [name, value] of [
+    ['BETTER_AUTH_URL', env.authUrl],
+    ['FRONTEND_ORIGIN', env.frontendOrigin],
+    ['FRONTEND_URL', env.frontendUrl],
+  ] as const) {
+    if (!isHttps(value)) problems.push(`${name} must be an https:// URL`);
+  }
+  if (!trust.explicit) {
+    problems.push('set TRUST_PROXY_HOPS (e.g. 2 for Cloudflare + Caddy) or TRUST_PROXY_CIDRS: without it every client shares the proxy IP');
+  } else if (env.trustProxy === false) {
+    problems.push(
+      'TRUST_PROXY_HOPS=0 behind an https front is inconsistent: the API speaks plain HTTP, so a proxy terminates TLS and every client would share its IP',
+    );
+  }
+  if (problems.length > 0) throw new Error(`Refusing to start in production:\n - ${problems.join('\n - ')}`);
+}
+
 /** Reads and validates process.env once. Never log the result (it holds secrets). */
 export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const get = (name: string) => source[name]?.trim() || undefined;
-  const nodeEnv = (get('NODE_ENV') ?? 'development') as AppEnv['nodeEnv'];
+  // Fail closed: a missing NODE_ENV is production (strict checks, secure cookies, no Swagger), never development.
+  const nodeEnv = (get('NODE_ENV') ?? 'production') as AppEnv['nodeEnv'];
   if (!['development', 'test', 'production'].includes(nodeEnv)) {
     throw new Error(`NODE_ENV must be development, test or production (got ${nodeEnv})`);
   }
@@ -74,21 +145,25 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   if (authSecret.length < 32) {
     throw new Error('BETTER_AUTH_SECRET must be at least 32 characters');
   }
-  return {
+  const trust = loadTrustProxy(get);
+  const env: AppEnv = {
     nodeEnv,
     port: Number(get('PORT') ?? 8004),
     databaseUrl: get('DATABASE_URL') ?? required('DATABASE_URL'),
     authSecret,
     authUrl: get('BETTER_AUTH_URL') ?? `http://localhost:${get('PORT') ?? 8004}`,
     frontendOrigin: get('FRONTEND_ORIGIN') ?? 'http://localhost:5173',
-    trustProxy: get('TRUST_PROXY') === 'true',
+    trustProxy: trust.value,
     cookieSecure: nodeEnv === 'production',
+    mailLogBody: get('MAIL_LOG_BODY') === 'true',
     frontendUrl: (get('FRONTEND_URL') ?? 'http://localhost:5173').replace(/\/+$/, ''),
     apiPerMinute: positiveInt(get('THROTTLE_API_PER_MINUTE'), 120),
     accountUpdatesPerMinute: positiveInt(get('THROTTLE_ACCOUNT_UPDATES_PER_MINUTE'), 6),
     passwordResetPerMinute: positiveInt(get('THROTTLE_PASSWORD_RESET_PER_MINUTE'), 6),
     mail: loadMailEnv(get),
   };
+  if (nodeEnv === 'production') assertProductionSafe(env, trust);
+  return env;
 }
 
 /** Name of the database in a postgres URL (used by safety guards). */

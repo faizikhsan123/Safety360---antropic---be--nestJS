@@ -54,7 +54,7 @@ describe('Platform infrastructure (M2)', () => {
   let gas: number;
 
   beforeAll(async () => {
-    restoreEnv = withEnv({ THROTTLE_API_PER_MINUTE: '100000', TRUST_PROXY: 'true' });
+    restoreEnv = withEnv({ THROTTLE_API_PER_MINUTE: '100000', TRUST_PROXY_HOPS: '1' });
     ctx = await createTestApp({ controllers: [IdempotentProbeController] });
     app = ctx.app;
   });
@@ -268,6 +268,17 @@ describe('Platform infrastructure (M2)', () => {
       expect((await viewer.get(`/api/v1/activity-log?filter[subject_type]=positions&filter[subject_id]=${created.id}`)).status).toBe(200);
       expect((await viewer.get(`/api/v1/activity-log?filter[subject_type]=users&filter[subject_id]=1`)).status).toBe(403);
       expect((await viewer.get('/api/v1/activity-log?filter[subject_type]=positions&filter[subject_id]=999999')).status).toBe(404);
+      // ids beyond bigint / int4 are "no such record" (404 / empty), never a 500 from Postgres or BigInt()
+      for (const huge of ['99999999999999999999', '9223372036854775808', '1e30']) {
+        const status = (await viewer.get(`/api/v1/activity-log?filter[subject_type]=positions&filter[subject_id]=${huge}`)).status;
+        expect([
+          status,
+          (await owner.get(`/api/v1/activity-log?filter[subject_type]=positions&filter[subject_id]=${huge}`)).status,
+        ]).not.toContain(500);
+      }
+      expect(
+        (await owner.get('/api/v1/activity-log?filter[subject_type]=users&filter[subject_id]=99999999999').expect(200)).body.data,
+      ).toEqual([]);
       await owner.delete(`/api/v1/positions/${created.id}`).expect(204);
       expect((await viewer.get(`/api/v1/activity-log?filter[subject_type]=positions&filter[subject_id]=${created.id}`)).status).toBe(404); // deleted: owner only
       expect((await owner.get(`/api/v1/activity-log?filter[subject_type]=positions&filter[subject_id]=${created.id}`)).status).toBe(200);
