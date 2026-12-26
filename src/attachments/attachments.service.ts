@@ -13,7 +13,7 @@ import { ATTACHMENT_LIMITS } from '../meta/attachment-limits';
 import { PrismaService } from '../prisma/prisma.service';
 import { WITH_TRASHED } from '../prisma/extensions/model-extension';
 import { StorageService } from '../storage/storage.service';
-import { AttachableRegistry, type Attachable } from './attachable.registry';
+import { AttachableRegistry, type Attachable, type AttachableTx } from './attachable.registry';
 import { CONTENT_TYPES, IMAGE_MIMES, SNIFF_BYTES, sniff } from './sniff';
 import type { UploadedTemp } from './upload.interceptor';
 
@@ -216,7 +216,9 @@ export class AttachmentsService {
       const created = await this.prisma.db.$transaction(async (tx) => {
         await def.lockForWrite?.(tx, user, row); // the owner module's lock first (e.g. the PPE inspection), then the parent row
         // lock the parent row: two parallel uploads cannot both pass the count (Laravel lockForUpdate)
+        if (!/^[a-z_][a-z0-9_]*$/.test(def.table)) throw new Error(`Unsafe SQL identifier "${def.table}"`); // registry names come from code
         await tx.$queryRawUnsafe(`SELECT id FROM "${def.table}" WHERE id = $1 FOR UPDATE`, row.id as bigint);
+        await this.recheckEditable(def, row, tx);
         const count = await tx.attachments.count({
           where: { attachable_type: def.morphClass, attachable_id: row.id as bigint, kind: detected.kind },
         });
@@ -306,6 +308,11 @@ export class AttachmentsService {
       .trimEnd()}.${extension}`;
   }
 
+  /** `canEdit` again inside the write transaction (the first answer came from before it began, and the state may have changed since). */
+  private async recheckEditable(def: Attachable, row: Row, tx: AttachableTx): Promise<void> {
+    if (def.canEdit && !(await def.canEdit(row, tx))) throw new HttpException({ message: 'This record is read-only.' }, 422);
+  }
+
   // ---------- update / delete ----------
 
   async update(user: AreaUser, id: number, body: Row): Promise<Json> {
@@ -317,6 +324,7 @@ export class AttachmentsService {
     if (Object.prototype.hasOwnProperty.call(body, 'include_in_report')) data.include_in_report = boolInput(body.include_in_report, true);
     const fresh = await this.prisma.db.$transaction(async (tx) => {
       await def.lockForWrite?.(tx, user, row);
+      await this.recheckEditable(def, row, tx);
       return tx.attachments.modify(attachment.id, data);
     });
     return (await this.present([(fresh ?? attachment) as unknown as AttachmentRow]))[0];
@@ -328,6 +336,7 @@ export class AttachmentsService {
     const { def, row } = await this.authorize(user, attachment, true);
     await this.prisma.db.$transaction(async (tx) => {
       await def.lockForWrite?.(tx, user, row);
+      await this.recheckEditable(def, row, tx);
       await tx.attachments.trash(attachment.id);
     });
   }

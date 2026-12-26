@@ -500,6 +500,27 @@ describe('Attachments (M3)', () => {
     expect(onDisk).toHaveLength(3);
   });
 
+  it('canEdit is asked again inside the write transaction: a record that became read-only meanwhile refuses upload, edit and delete', async () => {
+    const photo = (await upload(owner, 'equipment', equipmentId, PNG()).expect(201)).body.data;
+    const def = app.get(AttachableRegistry).find('equipment') as { canEdit?: unknown };
+    // first answer (before the transaction, no client) says yes; the answer inside the transaction (client given) says no
+    def.canEdit = (_row: unknown, db?: unknown) => db === undefined;
+    try {
+      const refused = await upload(owner, 'equipment', equipmentId, PNG(), { filename: 'late.png' }).expect(422);
+      expect(refused.body.message).toBe('This record is read-only.');
+      expect((await owner.put(`/api/v1/attachments/${photo.id}`, { caption: 'x' }).expect(422)).body.message).toBe(
+        'This record is read-only.',
+      );
+      await owner.delete(`/api/v1/attachments/${photo.id}`).expect(422);
+    } finally {
+      delete def.canEdit;
+    }
+    const left = await rows();
+    expect(left).toHaveLength(1);
+    expect(left[0].deleted_at).toBeNull();
+    await eventuallyNoTemp();
+  });
+
   // ---------------------------------------------------------------- upload security (Phase14c L1 / L2, rounds 2 and 3)
 
   it('content is sniffed: html / svg / php / empty files are refused whatever name and mime the client claims', async () => {

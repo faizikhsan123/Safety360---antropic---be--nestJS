@@ -76,9 +76,9 @@ export class PpeModule implements OnModuleInit {
       folder: 'ppe-issues',
       areaScoped: true,
       // PpeIssue::canEditAttachments: only while the worker's card is open (the worker is Active and not deleted)
-      canEdit: async (row) => {
+      canEdit: async (row, db) => {
         // @area-scope-exempt: the worker of an issue the parent check already resolved through the user's areas
-        const worker = await this.prisma.db.workers.findFirst({
+        const worker = await (db ?? this.prisma.db).workers.findFirst({
           where: { id: row.worker_id as bigint, ...WITH_TRASHED },
           select: { status: true, deleted_at: true },
         });
@@ -112,9 +112,9 @@ export class PpeModule implements OnModuleInit {
         return inspection?.area_id ?? null;
       },
       // PpeInspectionResult::canEditAttachments: only while the inspection is a Draft (else 422 "read-only")
-      canEdit: async (row) => {
+      canEdit: async (row, db) => {
         // @area-scope-exempt: the inspection of a cell the parent check already resolved through the user's areas
-        const inspection = await this.prisma.db.ppe_inspections.findFirst({
+        const inspection = await (db ?? this.prisma.db).ppe_inspections.findFirst({
           where: { id: row.ppe_inspection_id as bigint },
           select: { status: true },
         });

@@ -33,8 +33,11 @@ export interface Attachable {
   visibleWhere?(user: AreaUser): Promise<Record<string, unknown>> | Record<string, unknown>;
   /** Area id used for the storage folder when it is not the parent's own `area_id` (Laravel `attachmentAreaId`). */
   areaIdOf?(row: Record<string, unknown>): Promise<bigint | null> | bigint | null;
-  /** Laravel `canEditAttachments`: false => 422 "This record is read-only." */
-  canEdit?(row: Record<string, unknown>): boolean | Promise<boolean>;
+  /**
+   * Laravel `canEditAttachments`: false => 422 "This record is read-only." Asked once before the write and ASKED AGAIN inside the
+   * write transaction (`db` is then the transaction client), so a state change that committed in between is not missed.
+   */
+  canEdit?(row: Record<string, unknown>, db?: AttachableTx): boolean | Promise<boolean>;
   /**
    * Laravel `AttachmentService::mutate`: a write that shares a lock with its owner module (a PPE cell photo shares the inspection lock
    * with Complete / Reopen). Runs INSIDE the write transaction, before anything else is locked; it throws to refuse.

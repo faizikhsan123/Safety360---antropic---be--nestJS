@@ -55,9 +55,9 @@ export class InspectionsModule implements OnModuleInit {
         return inspection?.area_id ?? null;
       },
       // InspectionAnswer::canEditAttachments: only while the (not deleted) inspection is a Draft (else 422 "read-only")
-      canEdit: async (row) => {
+      canEdit: async (row, db) => {
         // @area-scope-exempt: the inspection of an answer the parent check already resolved through the user's areas
-        const inspection = await this.prisma.db.inspections.findFirst({
+        const inspection = await (db ?? this.prisma.db).inspections.findFirst({
           where: { id: row.inspection_id as bigint },
           select: { status: true },
         });
