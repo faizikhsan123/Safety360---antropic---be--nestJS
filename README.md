@@ -82,6 +82,7 @@ ignores), so they are preserved by **never letting Prisma manage migrations** an
 | `THROTTLE_ACCOUNT_UPDATES_PER_MINUTE`                                                              | `PUT /me` + `PUT /me/password` budget per user (default 6).                                                                                                                                                 |
 | `THROTTLE_PASSWORD_RESET_PER_MINUTE`                                                               | `POST /forgot-password` + `/reset-password` budget per IP (default 6).                                                                                                                                      |
 | `STORAGE_ROOT`                                                                                     | Private upload root (default `<cwd>/storage/private`, git-ignored). Same relative layout as Laravel `storage/app/private`, so point it at that folder to keep existing files. Back it up with the database. |
+| `DB_POOL_MAX`                                                                                      | Connections in the pg pool (default 10, clamped 2..50). Stock writes queue behind an advisory lock; see docs/RUNBOOK.md section 9. |
 | `THROTTLE_CREATE_PER_MINUTE`                                                                       | `POST /attachments` (and later create routes) per user and route (default 30, Laravel `create` limiter).                                                                                                    |
 | `THROTTLE_UPLOAD_PER_MINUTE`                                                                       | Tech Docs uploads per user (default 10, Laravel `uploads`); used by the Tech Docs upload (M10a).                                                                                                            |
 | `THROTTLE_EXPORT_PER_MINUTE`                                                                       | Exports per user per minute (default 5, Laravel `exports`); in-memory counter like the other limiters.                                                                                                      |
@@ -109,6 +110,14 @@ hop, the browser IP is what is left). With Caddy only: `1`. Direct (no proxy, de
 `TRUST_PROXY_CIDRS` (e.g. Caddy's network plus Cloudflare's published ranges) is stricter than a hop count because a client can
 never be mistaken for a proxy. Make sure the API port is reachable only from the proxy, otherwise a client can forge
 `X-Forwarded-For` and dodge the login throttle.
+
+## Operations (M11b)
+
+- [docs/RUNBOOK.md](docs/RUNBOOK.md): production prerequisites, Caddy/Cloudflare, Chromium, container hardening (`read_only`, `cap_drop ALL`,
+  `no-new-privileges`, tmpfs `/tmp`), storage volume (`/data/storage`), backup/restore, the Laravel to Nest cut-over (done by a person),
+  rollback, health, limits, 429/503 handling.
+- [scripts/k6/README.md](scripts/k6/README.md): k6 load script (written, not run: k6 was not installed).
+- Docker: the runtime image no longer runs `prisma generate`; it owns `/data/storage` for the `node` user (`STORAGE_ROOT`). The image build was not run (no Docker daemon).
 
 ## Commands
 
