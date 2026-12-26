@@ -3,6 +3,7 @@ import { Workbook } from 'exceljs';
 import { dmy, dmyHm, limitText, numberFormat, safeCell } from '../src/exports/export-cells';
 import { buildFooterTemplate, buildHeaderTemplate, buildPdfHtml, escapeHtml, type PdfModel } from '../src/exports/pdf-html';
 import { xlsxBuffer } from '../src/exports/xlsx-writer';
+import { chromiumEnv } from '../src/exports/pdf-renderer.service';
 
 const model = (over: Partial<PdfModel> = {}): PdfModel => ({
   title: 'Workers',
@@ -123,5 +124,24 @@ describe('xlsx writer', () => {
     const book = new Workbook();
     await book.xlsx.load(buffer as never);
     expect((book.worksheets[0].getRow(2).getCell(1).value as string).length).toBe(32767);
+  });
+});
+
+describe('chromiumEnv (secrets stay out of Chromium)', () => {
+  const secrets = {
+    DATABASE_URL: 'postgres://u:p@h/db',
+    BETTER_AUTH_SECRET: 'x'.repeat(40),
+    SMTP_PASSWORD: 'pw',
+    PATH: '/usr/bin',
+    LANG: 'en_US.UTF-8',
+  };
+
+  it('passes on only PATH, HOME=/tmp and LANG on Linux', () => {
+    expect(chromiumEnv(secrets, 'linux')).toEqual({ PATH: '/usr/bin', LANG: 'en_US.UTF-8', HOME: '/tmp' });
+  });
+
+  it('never carries a secret on Windows either (profile and temp folders only)', () => {
+    const env = chromiumEnv({ ...secrets, SystemRoot: 'C:\\Windows', TEMP: 'C:\\t' }, 'win32');
+    expect(Object.keys(env).sort()).toEqual(['LANG', 'PATH', 'SystemRoot', 'TEMP']);
   });
 });

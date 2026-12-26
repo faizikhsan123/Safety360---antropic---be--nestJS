@@ -41,6 +41,17 @@ services:
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
     ports:
       - '127.0.0.1:8004:8004'
+    volumes:
+      - storage:/data/storage # STORAGE_ROOT: the only writable place besides /tmp (see docs/RUNBOOK.md)
+    # Container hardening (docs/RUNBOOK.md "Container hardening"). Chromium (PDF export) cannot create its own sandbox without
+    # extra capabilities; with cap_drop ALL set CHROMIUM_NO_SANDBOX=true and keep every other line below.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
 
 volumes:
   pgdata:
+  storage:

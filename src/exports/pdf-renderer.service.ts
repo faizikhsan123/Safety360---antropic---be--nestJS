@@ -8,6 +8,27 @@ import { buildFooterTemplate, buildHeaderTemplate, buildPdfHtml, type PdfModel }
 export const PDF_UNAVAILABLE = 'The PDF could not be created right now. Please try again, or export to Excel.';
 
 /**
+ * The only environment variables Chromium inherits. The API process holds secrets (DATABASE_URL, BETTER_AUTH_SECRET, SMTP
+ * password ...) that a compromised renderer must not read from /proc/<pid>/environ, so nothing else is passed on.
+ */
+export const chromiumEnv = (source: NodeJS.ProcessEnv = process.env, platform: string = process.platform): Record<string, string> => {
+  const env: Record<string, string> = {
+    PATH: source.PATH ?? source.Path ?? '/usr/local/bin:/usr/bin:/bin',
+    LANG: source.LANG ?? 'C.UTF-8',
+  };
+  if (platform === 'win32') {
+    // Chromium on Windows needs its profile and temp folders (development only; production runs the Linux image)
+    for (const name of ['SystemRoot', 'windir', 'TEMP', 'TMP', 'LOCALAPPDATA', 'APPDATA', 'USERPROFILE', 'ProgramFiles', 'ProgramData']) {
+      const value = source[name];
+      if (value !== undefined) env[name] = value;
+    }
+  } else {
+    env.HOME = '/tmp';
+  }
+  return env;
+};
+
+/**
  * HTML -> PDF with one shared headless Chromium (Puppeteer), started on the first PDF and kept for later ones.
  *
  * Safety rules (this process renders text that users typed):
@@ -80,11 +101,19 @@ export class PdfRendererService implements OnModuleDestroy {
     if (!this.browser) {
       const { chromiumPath, chromiumNoSandbox } = this.env.exports;
       const args = ['--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--disable-extensions'];
-      if (chromiumNoSandbox) args.push('--no-sandbox');
+      if (chromiumNoSandbox) {
+        args.push('--no-sandbox');
+        if (this.env.nodeEnv === 'production') {
+          this.logger.warn(
+            'CHROMIUM_NO_SANDBOX=true in production: Chromium runs without its own sandbox. Keep the container read_only, cap_drop ALL, no-new-privileges and a seccomp profile (see docs/RUNBOOK.md).',
+          );
+        }
+      }
       const started = puppeteer.launch({
         headless: true,
         executablePath: chromiumPath,
         args,
+        env: chromiumEnv(),
         timeout: this.env.exports.pdfTimeoutMs,
       });
       this.browser = started;
