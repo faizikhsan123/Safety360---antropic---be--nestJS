@@ -18,7 +18,12 @@ import { PrismaService } from '../../prisma/prisma.service';
 export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
 export const IDEMPOTENT_REPLAYED = 'Idempotent-Replayed';
 const TTL_SECONDS = 86_400; // config safety360.idempotency.ttl_seconds
-const LOCK_SECONDS = 15; // lock_seconds
+/**
+ * lock_seconds. Laravel used 15; here it must outlast the longest handler: stock moves wait up to 15 s for the advisory
+ * lock plus a 30 s transaction timeout, and starting a PPE inspection has a 60 s transaction. 120 s leaves a margin, so a
+ * live request never loses its claim to a second request with the same key. A crashed process frees the key after this.
+ */
+export const LOCK_SECONDS = 120;
 const WAIT_MS = 10_000; // Idempotent::WAIT_SECONDS
 const POLL_MS = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -57,7 +62,10 @@ const fail = (status: number, message: string, errors?: Record<string, string[]>
  *  - parallel duplicates are serialised by a row claimed with one atomic `INSERT ... ON CONFLICT DO NOTHING`: the second
  *    request waits up to 10 s for the first, then gets the stored answer, or 429 + Retry-After when it is still running;
  *  - only 2xx answers are stored; a failed request releases its claim so it can be corrected and sent again;
- *  - no header (or no user): nothing changes.
+ *  - no header (or no user): nothing changes;
+ *  - the fingerprint covers body, route params and query string, so one key cannot be replayed against another resource;
+ *  - known limit: when the handler committed but the answer could not be stored (crash between commit and store), the claim
+ *    expires after LOCK_SECONDS and a retry runs the handler again. Handlers that must be exactly-once need their own unique key.
  * Apply with `@Idempotent()` on a POST handler.
  */
 @Injectable()
@@ -82,7 +90,7 @@ export class IdempotentInterceptor implements NestInterceptor {
     const route = `${req.baseUrl}${(req.route as { path?: string } | undefined)?.path ?? req.path}`;
     const id = `${user.id}:${createHash('sha1').update(`${req.method}|${route}`).digest('hex')}:${key.toLowerCase()}`;
     const fingerprint = createHash('sha1')
-      .update(JSON.stringify(canonical(req.body ?? {})))
+      .update(JSON.stringify(canonical({ body: (req.body ?? {}) as unknown, params: req.params as unknown, query: req.query as unknown })))
       .digest('hex');
 
     const stored = await this.claim(id, fingerprint);
@@ -138,7 +146,7 @@ export class IdempotentInterceptor implements NestInterceptor {
   private async store(id: string, status: number, result: unknown, contentType: string): Promise<void> {
     await this.prisma.$executeRaw`UPDATE nest_idempotency_keys
       SET state = 'done', status = ${status}, body = ${JSON.stringify(result ?? null)}, content_type = ${contentType}
-      WHERE id = ${id}`;
+      WHERE id = ${id} AND state = 'processing'`;
   }
 
   private async release(id: string): Promise<void> {

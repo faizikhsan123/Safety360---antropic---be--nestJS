@@ -7,7 +7,8 @@ import { Prisma } from '../src/generated/prisma/client';
 import type { INestApplication } from '@nestjs/common';
 import { RequirePermission } from '../src/auth/require-permission.decorator';
 import { ClockService } from '../src/common/clock/clock.service';
-import { Idempotent } from '../src/common/idempotency/idempotent.interceptor';
+import { Idempotent, LOCK_SECONDS } from '../src/common/idempotency/idempotent.interceptor';
+import { IdempotencySweeper } from '../src/common/idempotency/idempotency-sweeper';
 import { NumberService } from '../src/common/numbering/number.service';
 import { AUDITED_MODELS, NOT_SOFT_DELETED } from '../src/prisma/extensions/audit-registry';
 import { columnsOf } from '../src/prisma/extensions/model-extension';
@@ -31,6 +32,14 @@ let counter = 0;
 /** Throw-away POST endpoint that counts how often its handler really ran. */
 @Controller('test-idempotent')
 class IdempotentProbeController {
+  @Post(':id')
+  @HttpCode(201)
+  @Idempotent()
+  @RequirePermission('master.create')
+  async createFor(@Body() body: { fail?: boolean; wait?: number }): Promise<{ data: { n: number } }> {
+    return this.create(body);
+  }
+
   @Post()
   @HttpCode(201)
   @Idempotent()
@@ -448,6 +457,36 @@ describe('Platform infrastructure (M2)', () => {
       expect(a.body).toEqual(b.body);
       expect(counter).toBe(1);
       expect([a.headers['idempotent-replayed'], b.headers['idempotent-replayed']].filter(Boolean)).toEqual(['true']);
+    });
+
+    it('the claim outlasts the longest transaction (>= 90 s) and the fingerprint covers route params and query', async () => {
+      const key = '5c1d2e3f-0000-4000-8000-00000000a001';
+      await post(owner, key, { wait: 50 }).expect(201);
+      const lock = await ctx.prisma.$queryRaw<
+        { secs: number }[]
+      >`SELECT extract(epoch FROM (expires_at - now()))::int AS secs FROM nest_idempotency_keys`;
+      expect(lock[0].secs).toBeGreaterThan(80_000);
+      expect(LOCK_SECONDS).toBeGreaterThanOrEqual(90);
+
+      const k2 = '5c1d2e3f-0000-4000-8000-00000000a002';
+      await owner.post('/api/v1/test-idempotent/1').set('Idempotency-Key', k2).send({}).expect(201);
+      const other = await owner.post('/api/v1/test-idempotent/2').set('Idempotency-Key', k2).send({});
+      expect(other.status).toBe(422); // the scope uses the route template, so only the fingerprint tells /1 from /2
+      const k3 = '5c1d2e3f-0000-4000-8000-00000000a003';
+      await owner.post('/api/v1/test-idempotent?x=1').set('Idempotency-Key', k3).send({}).expect(201);
+      expect((await owner.post('/api/v1/test-idempotent?x=2').set('Idempotency-Key', k3).send({})).status).toBe(422);
+    });
+
+    it('the sweeper removes expired answers and abandoned claims, keeping live ones', async () => {
+      await ctx.prisma.$executeRaw`DELETE FROM nest_idempotency_keys`;
+      await ctx.prisma.$executeRaw`INSERT INTO nest_idempotency_keys (id, fingerprint, state, locked_until, expires_at) VALUES
+        ('sweep-expired', 'f', 'done', now(), now() - interval '1 second'),
+        ('sweep-abandoned', 'f', 'processing', now() - interval '1 second', now() + interval '1 day'),
+        ('sweep-live', 'f', 'processing', now() + interval '60 seconds', now() + interval '1 day')`;
+      const removed = await ctx.app.get(IdempotencySweeper).sweep();
+      expect(removed).toBe(2);
+      expect((await ctx.prisma.nest_idempotency_keys.findMany()).map((r) => r.id)).toEqual(['sweep-live']);
+      await ctx.prisma.$executeRaw`DELETE FROM nest_idempotency_keys`;
     });
 
     it('an expired key can be used again (24 h)', async () => {

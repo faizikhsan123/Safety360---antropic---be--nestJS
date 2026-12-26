@@ -23,6 +23,7 @@ import { MetaModule } from './meta/meta.module';
 import { AttachmentsModule } from './attachments/attachments.module';
 import { StorageModule } from './storage/storage.module';
 import { CacheModule } from './common/cache/cache.module';
+import { IdempotencyModule } from './common/idempotency/idempotency-sweeper';
 import { TechActivitiesModule } from './tech-activities/tech-activities.module';
 import { PpeModule } from './ppe/ppe.module';
 import { SharedEquipmentModule } from './shared-equipment/shared-equipment.module';
@@ -65,6 +66,7 @@ import { RequestContextInterceptor } from './common/context/request-context.inte
     MasterModule,
     MetaModule,
     CacheModule,
+    IdempotencyModule,
     TechActivitiesModule,
     TrainingModule,
     PpeModule,
