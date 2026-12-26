@@ -657,7 +657,7 @@ const tbmRecap: ExportBuilder = async (ctx) => {
 };
 
 const socialHr: ExportBuilder = async (ctx) => {
-  const report = await service(ctx, SocialHrService).report(ctx.user, ctx.query);
+  const report = await service(ctx, SocialHrService).report(ctx.user, ctx.query, true);
   const contract = report.contract as Json;
   const period = text(report.period);
   const label = ctx.entity === 'local-hiring' ? 'Local hiring' : 'SAP data';

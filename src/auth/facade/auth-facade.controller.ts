@@ -155,7 +155,8 @@ export class AuthFacadeController {
 
     const authedId = user?.id;
     if (authedId === undefined) throw new HttpException({ message: WRONG_CREDENTIALS }, 500); // unreachable: sign-in succeeded
-    await this.prisma.auth_user.update({ where: { id: authedId }, data: { lastLoginAt: new Date() } });
+    // whole seconds, like Laravel's timestamp(0) column
+    await this.prisma.auth_user.update({ where: { id: authedId }, data: { lastLoginAt: new Date(Math.floor(Date.now() / 1000) * 1000) } });
 
     for (const cookie of setCookies) res.append('Set-Cookie', cookie);
     res.cookie(

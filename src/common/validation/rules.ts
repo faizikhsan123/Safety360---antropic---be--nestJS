@@ -120,7 +120,13 @@ function builtIn(name: string, arg: string | undefined, value: unknown, ctx: Rul
       }
       const len = length(value);
       if (len === null || (len >= low && len <= high)) return null;
-      return msg('between', `The ${attr} field must be between ${low} and ${high} characters.`);
+      // Laravel names the type by the rule set: with `integer` / `numeric` present the text has no "characters"
+      return msg(
+        'between',
+        ctx.numeric
+          ? `The ${attr} field must be between ${low} and ${high}.`
+          : `The ${attr} field must be between ${low} and ${high} characters.`,
+      );
     }
     case 'prohibited':
       return isBlank(value) ? null : msg('prohibited', `The ${attr} field is prohibited.`);
@@ -133,9 +139,11 @@ function builtIn(name: string, arg: string | undefined, value: unknown, ctx: Rul
       if (len === null || len <= n) return null;
       return msg(
         'max',
-        Array.isArray(value)
-          ? `The ${attr} field must not have more than ${n} items.`
-          : `The ${attr} field must not be greater than ${n} characters.`,
+        ctx.numeric
+          ? `The ${attr} field must not be greater than ${n}.`
+          : Array.isArray(value)
+            ? `The ${attr} field must not have more than ${n} items.`
+            : `The ${attr} field must not be greater than ${n} characters.`,
       );
     }
     case 'min': {
@@ -147,7 +155,11 @@ function builtIn(name: string, arg: string | undefined, value: unknown, ctx: Rul
       if (len === null || len >= n) return null;
       return msg(
         'min',
-        Array.isArray(value) ? `The ${attr} field must have at least ${n} items.` : `The ${attr} field must be at least ${n} characters.`,
+        ctx.numeric
+          ? `The ${attr} field must be at least ${n}.`
+          : Array.isArray(value)
+            ? `The ${attr} field must have at least ${n} items.`
+            : `The ${attr} field must be at least ${n} characters.`,
       );
     }
     case 'confirmed': {

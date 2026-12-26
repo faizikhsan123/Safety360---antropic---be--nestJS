@@ -69,7 +69,7 @@ export class SocialHrService {
   // ---------- query ----------
 
   /** `SocialHrFilters::read`: `contract_id` + `period`, flat or as `filter[...]`. */
-  private async readFilters(raw: Row): Promise<{ contract_id: number; period: string }> {
+  private async readFilters(raw: Row, periodRequired = false): Promise<{ contract_id: number; period: string }> {
     const query = normalizeQuery(raw) as Row;
     const own = query.filter !== null && typeof query.filter === 'object' && !Array.isArray(query.filter) ? (query.filter as Row) : {};
     const merged: Row = {
@@ -83,7 +83,7 @@ export class SocialHrService {
     const spec: Spec = {
       filter: ['sometimes', keyedArray],
       'filter.contract_id': ['required', 'integer', 'min:1'],
-      'filter.period': ['nullable', ...PERIOD()],
+      'filter.period': [periodRequired ? 'required' : 'nullable', ...PERIOD()],
     };
     await validate(merged, spec, { 'filter.contract_id.required': 'Choose a contract.', 'filter.period.required': 'Choose a month.' });
     const filter = merged.filter as Row;
@@ -131,8 +131,9 @@ export class SocialHrService {
   }
 
   /** The whole page of one contract and month. */
-  async report(user: AreaUser, rawQuery: Row): Promise<Json> {
-    const { contract_id: contractId, period } = await this.readFilters(rawQuery);
+  /** `periodRequired`: the exports demand the month (Laravel `SocialHrFilters::read($request, true)`). */
+  async report(user: AreaUser, rawQuery: Row, periodRequired = false): Promise<Json> {
+    const { contract_id: contractId, period } = await this.readFilters(rawQuery, periodRequired);
     const contract = await this.contract(user, contractId);
     const plan = await this.findPlan(user, contract.id, period);
     return {

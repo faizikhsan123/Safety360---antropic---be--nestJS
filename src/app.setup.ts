@@ -1,6 +1,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import { json as jsonParser } from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { APP_ENV } from './config/tokens';
@@ -39,6 +40,20 @@ export function configureApp(app: INestApplication): void {
     maxAge: 600,
   });
   app.use(cookieParser());
+  // Laravel reads a malformed JSON body as "no input" (the FormRequest then answers 422 for the required fields) instead of
+  // failing with a parser error, so a parse failure here leaves an empty body. Other body errors (too large, ...) still surface.
+  const parseJson = jsonParser();
+  app.use((req: Request, res: Response, next: NextFunction) =>
+    parseJson(req, res, (error?: unknown) => {
+      if (error && typeof error === 'object' && 'type' in error && error.type === 'entity.parse.failed') {
+        req.body = {};
+        (req as Request & { _body?: boolean })._body = true;
+        next();
+        return;
+      }
+      next(error);
+    }),
+  );
   app.setGlobalPrefix('api/v1', { exclude: ROOT_ROUTES });
   app.useGlobalPipes(
     new ValidationPipe({

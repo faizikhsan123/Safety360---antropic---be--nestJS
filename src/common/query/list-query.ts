@@ -51,7 +51,10 @@ export function parseListQuery(query: Record<string, unknown>, options: ListQuer
     const unknown = requested.filter((name) => !allowed.includes(name));
     if (unknown.length > 0) {
       throw badRequest(
-        'Requested include(s) `' + unknown.join(', ') + '` are not allowed. Allowed include(s) are `' + allowed.join(', ') + '`.',
+        'Requested include(s) `' +
+          unknown.join(', ') +
+          '` are not allowed. ' +
+          (allowed.length === 0 ? 'There are no allowed includes.' : 'Allowed include(s) are `' + allowed.join(', ') + '`.'),
       );
     }
   }

@@ -2,6 +2,7 @@ import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@n
 import { ThrottlerException } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { summarize } from '../validation/validation-factory';
+import { allowedMethods } from '../http/allowed-methods';
 import { uniqueViolationErrors } from './unique-violation';
 
 /** Laravel's JSON error bodies. Everything the SPA sees goes through here. */
@@ -13,7 +14,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const http = host.switchToHttp();
     const res = http.getResponse<Response>();
     const req = http.getRequest<Request>();
-    const { status, body } = this.render(exception, req);
+    const { status, body, allow } = this.render(exception, req);
+    if (allow) res.setHeader('Allow', allow);
     if (status >= 500) {
       const err = exception instanceof Error ? exception : new Error(String(exception));
       this.logger.error(`${req.method} ${req.path}: ${err.message}`, err.stack);
@@ -24,7 +26,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     res.status(status).json(body);
   }
 
-  private render(exception: unknown, req: Request): { status: number; body: Record<string, unknown> } {
+  private render(exception: unknown, req: Request): { status: number; body: Record<string, unknown>; allow?: string } {
     if (exception instanceof ThrottlerException) {
       return { status: 429, body: { message: 'Too Many Attempts.' } };
     }
@@ -41,6 +43,19 @@ export class AllExceptionsFilter implements ExceptionFilter {
           return { status, body: { message: this.unauthorizedText(payload.message) } };
         case 404: {
           const generic = typeof payload.message === 'string' && payload.message.startsWith('Cannot ');
+          if (generic) {
+            // Laravel answers 405 + Allow when the path exists for other methods only
+            const allowed = allowedMethods(req);
+            if (allowed.length > 0 && !allowed.includes(req.method.toUpperCase())) {
+              const list = allowed.join(', ');
+              const path = req.path.replace(/^\//, '');
+              return {
+                status: 405,
+                allow: list,
+                body: { message: `The ${req.method.toUpperCase()} method is not supported for route ${path}. Supported methods: ${list}.` },
+              };
+            }
+          }
           const message =
             generic || !this.text(payload.message)
               ? `The route ${req.path.replace(/^\//, '')} could not be found.`
