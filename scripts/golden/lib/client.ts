@@ -28,7 +28,7 @@ export class SpaClient {
     }
   }
 
-  private cookieHeader(): string {
+  cookieHeader(): string {
     return [...this.jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
   }
 
