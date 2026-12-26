@@ -550,7 +550,7 @@ Test mapping: `ExportTest` (9 cases) -> `test/exports.e2e-spec.ts` (the same cas
 | ~~M8 inspections, incidents, statistics, TBM, social-hr, SAP~~ (done, see above) | `ChecklistTemplateController`, work inspections, `IncidentController`, `SafetyStatisticsController`, `TbmSessionController`, `SocialHrController`, SAP entries                                                                                                                                                                                                                                                                                                                                  | WorkInspectionTest, ChecklistTemplateTest, IncidentStatisticsTest, TbmSessionTest, SocialHrTest, RelatedPeopleTest                                                                       |
 | ~~M9 dashboard~~ (done, see above)                                               | `DashboardController` (summary + charts), revision cache, query-count caps                                                                                                                                                                                                                                                                                                                                                                                                                      | DashboardSummaryTest, DashboardChartsTest, DashboardPermissionTest                                                                                                                       |
 | ~~M10 exports + Tech Docs~~ (done, M10a and M10b, see above)                     | `ExportController` (~23 entities, ExcelJS xlsx cap 20,000, Puppeteer PDF cap 1,000), `TechDocController`, `TechDocFolderController`, `TechDocFileController` (+ `GET api/v1/tech-docs/files/{id}/download\|preview`)                                                                                                                                                                                                                                                                            | ExportTest, TechDocTest                                                                                                                                                                  |
-| M11 hardening                                                                    | golden-response diff against Laravel, load test, security review, runbook, cut-over script (users copy, cache/session cleanup)                                                                                                                                                                                                                                                                                                                                                                  | all                                                                                                                                                                                      |
+| M11 hardening (M11a golden diff done)                                            | golden-response diff against Laravel, load test, security review, runbook, cut-over script (users copy, cache/session cleanup)                                                                                                                                                                                                                                                                                                                                                                  | all                                                                                                                                                                                      |
 
 ## Verified facts used by M0 (Laravel `UserResource` / `MeResource`)
 
@@ -559,3 +559,71 @@ Test mapping: `ExportTest` (9 cases) -> `test/exports.e2e-spec.ts` (the same cas
 `last_login_at` is a Carbon date: `YYYY-MM-DDTHH:mm:ss.000000Z` or null. List endpoints use Laravel's paginator through resources:
 `{data, links:{first,last,prev,next}, meta:{current_page, from, last_page, per_page, to, total, ...}}` (asserted by
 `MasterDataCrudTest`, `UserManagementTest`; `meta.links[]` and `meta.path` are framework defaults, not asserted by a test).
+
+## M11a golden diff (Laravel oracle vs Nest, live responses)
+
+Tooling: `scripts/golden/` (README there). Laravel (`phase-18-dashboard`, `php -S` on the built-in server) and Nest ran side by side on
+**identical data**: a throwaway `safety360_golden_laravel` (migrated + `db:seed`: ProductionSeeder + DemoSeeder, plus a viewer, plus
+`enrich.sql` for decimal values) cloned with `CREATE DATABASE ... TEMPLATE` into `safety360_golden_nest`. Both were dropped afterwards;
+the Laravel dev database was never connected. Sign-in goes through the real flow of both (`GET /sanctum/csrf-cookie`, `POST /login`
+with the `X-XSRF-TOKEN` header; owner, a one-area viewer and a guest). The comparison parses JSON with a parser that keeps key order and
+number spelling, so `50` vs `50.0`, `"12.50"` vs `12.5`, key order, timestamp spelling, array lengths, status, content type and the
+`Allow` header are all checked.
+
+| Numbers                                                                 |                                                               |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Requests compared (each sent to both servers)                           | 1,876                                                         |
+| Distinct endpoint templates (incl. write routes probed with bad bodies) | 149                                                           |
+| xlsx exports compared (sheet names, header row, row count, first row)   | 43 (38 answered 200 on both; 5 answered the same 422 on both) |
+| Differences found by the first run                                      | 364 raw, 48 distinct shapes after host normalisation          |
+| Fixed (regression tests in `test/golden-fixes.e2e-spec.ts`)             | 6                                                             |
+| Left on purpose                                                         | 2 (plus 2 volatile fields ignored by name)                    |
+| Open differences in the last run                                        | 2 requests, 5 shapes, all of the two "left on purpose" items  |
+
+Covered: all 13 master slugs (list with 14 query variants each, detail, 404, non-numeric id), tech-activities (+ stats, inspection link),
+training records / reports / requirements, PPE stock + ledger + distribution + inspections + observations, tools stock + ledger +
+distribution + inspections + board, shared equipment, inspections, incidents (+ summary, options), safety statistics, TBM (summary,
+recap, options, repeat-check), social-hr + options, dashboard summary + both chart endpoints over several date ranges and areas,
+analytics, PMI coverage, Tech Docs roots / browse / search / file, activity log, attachments, users, settings, meta, error probes
+(401, 403, 404, 405, 419, 422, malformed JSON, out-of-range id) and 43 xlsx exports. All GET responses carried the same key order,
+the same number spelling (decimals included: `duration_hours` 1.5 / 12.5 / 3.0, man hours 1225.50) and the same timestamp format.
+That resolves the "unverified serialization" bullets of M2, M6, M7, M8 and M9 for everything the data and probes reached.
+
+**Fixed** (all affected the contract or Laravel-shaped errors):
+
+1. A known path with the wrong method answered 404; Laravel answers **405** with an `Allow` header and
+   `The POST method is not supported for route api/v1/me. Supported methods: GET, HEAD, PUT.` (also for a guest, because routing
+   precedes authentication). Nest now derives the allowed methods from its router (`common/http/allowed-methods.ts`); non-numeric ids and
+   unknown paths stay 404.
+2. Unknown `include` on a resource without includes: Laravel says `There are no allowed includes.`, Nest said `Allowed include(s) are `.``.
+3. `between` (and, by the same rule, `min` / `max`) of a field that also has `integer` / `numeric` said `... characters` for a non-numeric value
+   (`filter.year=abc`); Laravel names the type by the rule set and omits "characters".
+4. A malformed JSON body: Laravel reads it as no input (422 with the required-field errors), Nest answered 400 `Malformed request body.`
+   A tolerant `express.json()` in front of Nest's parser now leaves an empty body for `entity.parse.failed` only.
+5. `last_login_at` carried milliseconds (`...31.850000Z`); the column is `timestamp(0)` in Laravel (`...31.000000Z`). Whole seconds now.
+6. The local-hiring and SAP-entries exports did not require `filter[period]` (Laravel `SocialHrFilters::read($request, true)`): the 422
+   listed only `filter.contract_id`. Now both errors, `Choose a month.` included.
+
+**Left on purpose**
+
+- `GET /areas/99999999999999999999` (an id beyond bigint): Laravel answers **500** (integer overflow in the query), Nest answers 404 (the
+  `[0-9]+` route intent; same choice as `toBigIntId`). A Laravel bug, not copied.
+- `GET /tbm-sessions?area_id=1` (a flat `area_id`, not the documented `filter[area_id]`): the Laravel paginator adds `filter[area_id]=1` to
+  `links` / `meta.links`; Nest keeps the query as sent. The SPA uses `filter[area_id]` and is unaffected.
+- Ignored by name in `scripts/golden/ignore.ts`: `data.meta.generated_at` of the dashboard (wall clock, the two servers answer a second
+  apart) and `last_login_at` (the two sign-ins happen a second apart; its spelling is asserted by the regression test).
+- Link origin (`http://127.0.0.1:8013` vs `:8014`) is normalised away before comparing; `meta.links[].url` and `links.*` are otherwise equal.
+
+**Not reached by this run (still unverified)**
+
+- Data the seeders do not produce: no activity of a month with `duration_hours` fractions other than .0 / .5 (the check constraint allows
+  only halves), no negative stock, no soft-deleted rows in most tables, no decimal incident lost days, no SAP rows on every level.
+  Percent values like `50` vs `50.0` were compared where the data had them (rates, compliance, dashboard deltas): all equal.
+- `GET` of ids that need a created record: `ppe-receipts/{id}`, `ppe-issues/{id}`, `tool-issues/{id}`, file download / preview bodies
+  (binary), PDF output (Chromium vs dompdf look different by design, see M10b).
+- Write responses (201 / 200 bodies of POST / PUT / DELETE): the run sends only invalid bodies (422) and wrong methods; valid writes would
+  change the golden data and stay covered by the ported Laravel feature tests.
+- Activity-log `description` / `properties` text after writes, `Retry-After` timing, and the rate limiter counts: Laravel's array cache is
+  per request on `php -S`, so Laravel throttling was effectively off in this run.
+- Collation of `ORDER BY name`: both ran on the same Postgres server and database template, so the question stays open for a cut-over to a
+  different cluster (M11 runbook).
