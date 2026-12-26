@@ -17,7 +17,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { WITH_TRASHED } from '../prisma/extensions/model-extension';
 import { TAG_FORMAT_MESSAGE, TAG_MAX, TAG_PATTERN, normalizeTag } from './equipment-tag';
 import { castField, iso, num, trail, ymd } from './master.casts';
-import { MasterRules, asInput, normaliseIntegers } from './master.rules';
+import { MasterRules, asInput, assertIdent, normaliseIntegers } from './master.rules';
 import type { Json, MasterDef, RequestContext, Row } from './master.types';
 import { AREA_GAS, EQUIPMENT_STATUSES, SHR_GROUP, STAT_GROUP, TNA_GROUP, TRAINING_GROUP } from './master-options';
 import { validationException } from '../common/validation/validation-factory';
@@ -439,7 +439,7 @@ export function buildMasterDefs(prisma: PrismaService, _clock?: ClockService): M
       if (sorts.length === 0) return `${rankSql()}, "sort_order", lower("name"), "id"`;
       if (!sorts.some((s) => s.field === 'group')) return null;
       const dir = (s: { dir: string }) => (s.dir === 'desc' ? 'desc' : 'asc');
-      const cols = sorts.map((s) => (s.field === 'group' ? `${rankSql()} ${dir(s)}` : `"${s.field}" ${dir(s)}`));
+      const cols = sorts.map((s) => (s.field === 'group' ? `${rankSql()} ${dir(s)}` : `"${assertIdent(s.field)}" ${dir(s)}`));
       return `${cols.join(', ')}, "id"`;
     },
     request: (body, ctx) => ({

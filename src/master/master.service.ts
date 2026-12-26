@@ -12,7 +12,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { WITH_TRASHED, ONLY_TRASHED } from '../prisma/extensions/model-extension';
 import { pickFields } from './master.casts';
 import { buildMasterDefs } from './master.defs';
-import { conflict } from './master.rules';
+import { assertIdent, assertOrderSql, conflict } from './master.rules';
 import type { Delegate, Json, MasterDef, Row, SortSpec, Tables } from './master.types';
 
 const ALWAYS_SORTABLE = ['id', 'created_at', 'updated_at', 'deleted_at'];
@@ -124,7 +124,7 @@ export class MasterService {
           ? []
           : (
               await this.prisma.$queryRaw<{ id: bigint }[]>(
-                Prisma.sql`SELECT id FROM ${Prisma.raw(`"${def.model}"`)} WHERE id IN (${Prisma.join(ids)}) ORDER BY ${Prisma.raw(orderSql)}`,
+                Prisma.sql`SELECT id FROM ${Prisma.raw(`"${assertIdent(def.model)}"`)} WHERE id IN (${Prisma.join(ids)}) ORDER BY ${Prisma.raw(assertOrderSql(orderSql))}`,
               )
             ).map((r) => r.id);
       const pageIds = ordered.slice(skip, skip + parsed.perPage);

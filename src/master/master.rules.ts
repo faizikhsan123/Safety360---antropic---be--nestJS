@@ -5,9 +5,16 @@ import { PrismaService } from '../prisma/prisma.service';
 import type { Row } from './master.types';
 
 const IDENT = /^[a-z_][a-z0-9_]*$/;
-const quote = (name: string): Prisma.Sql => {
+/** A table / column name that is safe to put inside double quotes. Every raw-SQL identifier in the master module goes through this. */
+export const assertIdent = (name: string): string => {
   if (!IDENT.test(name)) throw new Error(`Unsafe SQL identifier "${name}"`); // names come from code, never from requests
-  return Prisma.raw(`"${name}"`);
+  return name;
+};
+const quote = (name: string): Prisma.Sql => Prisma.raw(`"${assertIdent(name)}"`);
+/** An ORDER BY fragment built by a MasterDef (`customOrder`): refuses statement separators and comments before it reaches raw SQL. */
+export const assertOrderSql = (sql: string): string => {
+  if (/;|--|\/\*/.test(sql)) throw new Error('Unsafe ORDER BY fragment');
+  return sql;
 };
 
 const same = (a: unknown, b: unknown): boolean => typeof a !== 'object' && typeof b !== 'object' && `${a as string}` === `${b as string}`;
