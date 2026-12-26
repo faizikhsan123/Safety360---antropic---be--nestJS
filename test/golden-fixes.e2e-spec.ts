@@ -91,6 +91,29 @@ describe('Golden diff fixes (M11a)', () => {
     expect(Object.keys(res.body.errors).sort()).toEqual(['code', 'name']);
   });
 
+  it('only a parse failure is swallowed: an oversized JSON body is still 413', async () => {
+    const res = await owner.agent
+      .post('/api/v1/areas')
+      .set('Accept', 'application/json')
+      .set('X-XSRF-TOKEN', owner.xsrf ?? '')
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify({ name: 'x'.repeat(300_000) }));
+    expect(res.status).toBe(413);
+  });
+
+  it('JSON answers of the API are Cache-Control: no-store; a file answer keeps its own private, no-store', async () => {
+    expect((await owner.get('/api/v1/me').expect(200)).headers['cache-control']).toBe('no-store');
+    expect((await request(app.getHttpServer()).get('/api/v1/me').expect(401)).headers['cache-control']).toBe('no-store');
+    const xlsx = await owner
+      .get('/api/v1/exports/areas?format=xlsx')
+      .buffer(true)
+      .parse((r, cb) => {
+        r.on('data', () => undefined);
+        r.on('end', () => cb(null, null));
+      });
+    expect(xlsx.headers['cache-control']).toBe('private, no-store');
+  });
+
   it('stores and returns last_login_at in whole seconds (timestamp(0) in Laravel)', async () => {
     const res = await owner.get('/api/v1/me').expect(200);
     expect(res.body.data.last_login_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000000Z$/);

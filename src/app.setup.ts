@@ -39,6 +39,14 @@ export function configureApp(app: INestApplication): void {
     exposedHeaders: ['Retry-After'],
     maxAge: 600,
   });
+  // Every JSON answer of the API is per-user and must not sit in a browser or proxy cache. A handler that streams a file sets its
+  // own Cache-Control later (attachments, tech-docs, exports: `private, no-store`), which replaces this default.
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.path.startsWith('/api/v1/') || (ROOT_ROUTES.includes(req.path.slice(1)) && req.path !== '/health')) {
+      res.setHeader('Cache-Control', 'no-store');
+    }
+    next();
+  });
   app.use(cookieParser());
   // Laravel reads a malformed JSON body as "no input" (the FormRequest then answers 422 for the required fields) instead of
   // failing with a parser error, so a parse failure here leaves an empty body. Other body errors (too large, ...) still surface.

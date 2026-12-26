@@ -5,6 +5,18 @@ import { summarize } from '../validation/validation-factory';
 import { allowedMethods } from '../http/allowed-methods';
 import { uniqueViolationErrors } from './unique-violation';
 
+/**
+ * What a 5xx may write to the log. Prisma / pg messages quote the submitted values ("Unique constraint failed ... (value)",
+ * the failing query with its arguments), so those are reduced to the error class, the code and the constraint, never the data.
+ */
+export const logLine = (err: Error): { text: string; stack?: string } => {
+  const e = err as Error & { code?: unknown; clientVersion?: unknown; detail?: unknown; severity?: unknown };
+  const driver = e.clientVersion !== undefined || err.name.startsWith('PrismaClient') || e.detail !== undefined || e.severity !== undefined;
+  if (!driver) return { text: err.message, stack: err.stack };
+  const code = typeof e.code === 'string' ? ` ${e.code}` : '';
+  return { text: `${err.name}${code} (database error details withheld from the log)` };
+};
+
 /** Laravel's JSON error bodies. Everything the SPA sees goes through here. */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -18,7 +30,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (allow) res.setHeader('Allow', allow);
     if (status >= 500) {
       const err = exception instanceof Error ? exception : new Error(String(exception));
-      this.logger.error(`${req.method} ${req.path}: ${err.message}`, err.stack);
+      const line = logLine(err);
+      this.logger.error(`${req.method} ${req.path}: ${line.text}`, line.stack);
     }
     if (status === 429 && typeof body.retry_after === 'number') res.setHeader('Retry-After', String(body.retry_after));
     else if (status === 429 && typeof body.message === 'string' && body.message.includes('Idempotency-Key'))
@@ -81,6 +94,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       }
     }
     if (this.isBodyParserError(exception)) {
+      if (String((exception as { type: unknown }).type) === 'entity.too.large')
+        return { status: 413, body: { message: 'Payload Too Large.' } };
       return { status: 400, body: { message: 'Malformed request body.' } };
     }
     return { status: 500, body: { message: 'Server Error' } };

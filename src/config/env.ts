@@ -4,6 +4,8 @@ export interface AppEnv {
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
   databaseUrl: string;
+  /** Connections of the pg pool (DB_POOL_MAX, default 10, 2..50). */
+  dbPoolMax: number;
   authSecret: string;
   authUrl: string;
   frontendOrigin: string;
@@ -181,6 +183,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     nodeEnv,
     port: Number(get('PORT') ?? 8004),
     databaseUrl: get('DATABASE_URL') ?? required('DATABASE_URL'),
+    dbPoolMax: Math.min(Math.max(positiveInt(get('DB_POOL_MAX'), 10), 2), 50),
     authSecret,
     authUrl: get('BETTER_AUTH_URL') ?? `http://localhost:${get('PORT') ?? 8004}`,
     frontendOrigin: get('FRONTEND_ORIGIN') ?? 'http://localhost:5173',
