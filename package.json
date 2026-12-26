@@ -23,6 +23,7 @@
     "prisma:pull": "prisma db pull",
     "db:check-indexes": "ts-node scripts/check-partial-indexes.ts",
     "db:seed": "ts-node scripts/seed-owner.ts",
+    "db:seed-demo": "ts-node scripts/seed-demo.ts",
     "db:apply-nest-sql": "ts-node scripts/apply-nest-sql.ts"
   },
   "dependencies": {
