@@ -34,13 +34,13 @@ services:
       NODE_ENV: development
       TRUST_PROXY_HOPS: 0
       MAIL_MAILER: log # recipient + subject only; set MAIL_LOG_BODY: 'true' to see the reset link locally
-      PORT: 8004
+      PORT: 8003
       DATABASE_URL: postgresql://safety360:${POSTGRES_PASSWORD}@db:5432/safety360_nest?schema=public
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET (>= 32 chars)}
-      BETTER_AUTH_URL: http://localhost:8004
+      BETTER_AUTH_URL: http://localhost:8003
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
     ports:
-      - '127.0.0.1:8004:8004'
+      - '127.0.0.1:8003:8003'
     volumes:
       - storage:/data/storage # STORAGE_ROOT: the only writable place besides /tmp (see docs/RUNBOOK.md)
     # Container hardening (docs/RUNBOOK.md "Container hardening"). Chromium (PDF export) cannot create its own sandbox without

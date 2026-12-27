@@ -15,16 +15,16 @@ staging host first.
 3. A **separate** database named `safety360_nest` for the Nest app (never the Laravel database).
 4. Environment (the app refuses to start in production when a check fails; all problems are listed at once, no secret is printed):
 
-| Variable                                                            | Production value                                                                                          |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                                                          | `production` (also the default when unset)                                                                |
-| `DATABASE_URL`                                                      | `postgresql://<user>:<password>@<host>:5432/safety360_nest?schema=public` (a role with no superuser right) |
-| `BETTER_AUTH_SECRET`                                                | random, 32 characters or more (`openssl rand -base64 48`); never `CHANGE_ME`; keep it in a secret store    |
-| `BETTER_AUTH_URL`, `FRONTEND_ORIGIN`, `FRONTEND_URL`                | `https://...` (public API URL, the one allowed CORS origin, the URL put in reset mails)                    |
-| `TRUST_PROXY_HOPS`                                                  | `2` for Cloudflare + Caddy, `1` for Caddy only. The API port must be reachable from the proxy only        |
-| `MAIL_MAILER`                                                       | `smtp` (`log` is refused in production) with `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` |
-| `STORAGE_ROOT`                                                      | absolute path of the upload volume (the image uses `/data/storage`)                                       |
-| `CHROMIUM_PATH`                                                     | `/usr/bin/chromium` in the image; without a browser every PDF export answers 503, xlsx keeps working       |
+| Variable                                             | Production value                                                                                                                                                  |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                           | `production` (also the default when unset)                                                                                                                        |
+| `DATABASE_URL`                                       | `postgresql://<user>:<password>@<host>:5432/safety360_nest?schema=public` (a role with no superuser right)                                                        |
+| `BETTER_AUTH_SECRET`                                 | random, 32 characters or more (`openssl rand -base64 48`); never `CHANGE_ME`; keep it in a secret store                                                           |
+| `BETTER_AUTH_URL`, `FRONTEND_ORIGIN`, `FRONTEND_URL` | `https://...` (public API URL, the one allowed CORS origin, the URL put in reset mails)                                                                           |
+| `TRUST_PROXY_HOPS`                                   | `2` for Cloudflare + Caddy, `1` for Caddy only. The API port must be reachable from the proxy only                                                                |
+| `MAIL_MAILER`                                        | `smtp` (`log` is refused in production) with `MAIL_HOST`, `MAIL_PORT`, `MAIL_ENCRYPTION`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` |
+| `STORAGE_ROOT`                                       | absolute path of the upload volume (the image uses `/data/storage`)                                                                                               |
+| `CHROMIUM_PATH`                                      | `/usr/bin/chromium` in the image; without a browser every PDF export answers 503, xlsx keeps working                                                              |
 
 Never commit `.env`; never print it in CI logs. The full list of variables is in section 11.
 
@@ -47,7 +47,7 @@ api.example.com {
     request_body @attachments { max_size 21MB }
     request_body @techdocs    { max_size 11MB }
     request_body              { max_size 1MB }
-    reverse_proxy 127.0.0.1:8004 {
+    reverse_proxy 127.0.0.1:8003 {
         # the API is 1 hop behind Caddy; Caddy appends the client address to X-Forwarded-For itself
         transport http { read_timeout 120s }   # exports (PDF) can take up to the 30 s render limit plus queueing
     }
@@ -64,7 +64,7 @@ api.example.com {
 - Do not cache `/api/*` (the API sends `Cache-Control: no-store` on JSON, `private, no-store` on files). Disable "Always Online" and
   any HTML/JSON caching rule for the API host.
 - Cloudflare's own limit (100 MB request on free plans) is above the 21 MB needed.
-- Restrict the origin firewall so only Cloudflare ranges (or your proxy) reach Caddy, and only Caddy reaches port 8004. Otherwise a
+- Restrict the origin firewall so only Cloudflare ranges (or your proxy) reach Caddy, and only Caddy reaches port 8003. Otherwise a
   client can forge `X-Forwarded-For` and dodge the per-IP login throttle.
 
 ## 3. Chromium and the PDF export
@@ -89,15 +89,15 @@ api.example.com {
 `docker-compose.yml` (local use) and the `Dockerfile` already follow this; copy the same options into the production orchestrator:
 
 ```yaml
-read_only: true                    # root filesystem is read-only
-cap_drop: [ALL]                    # the API needs no Linux capability (port 8004 is above 1024)
+read_only: true # root filesystem is read-only
+cap_drop: [ALL] # the API needs no Linux capability (port 8003 is above 1024)
 security_opt:
   - no-new-privileges:true
 tmpfs:
-  - /tmp                           # Chromium profile (HOME=/tmp), multer is NOT here: uploads go to STORAGE_ROOT/.tmp
+  - /tmp # Chromium profile (HOME=/tmp), multer is NOT here: uploads go to STORAGE_ROOT/.tmp
 volumes:
-  - storage:/data/storage          # the only persistent writable path
-user: node                         # the image already runs as the unprivileged `node` user
+  - storage:/data/storage # the only persistent writable path
+user: node # the image already runs as the unprivileged `node` user
 ```
 
 Notes:
@@ -230,23 +230,23 @@ Decide the rollback point before the window (for example "any failure of the smo
 
 ## 10. Handling 429 and 503
 
-| Status | Where                                                                 | What to do                                                                                       |
-| ------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| 429    | per-user/IP limiter (`Too Many Attempts.`, `Retry-After` seconds)      | Normal for a burst. The SPA waits for `Retry-After`. Raise the `THROTTLE_*` variable only if real users hit it. |
-| 429    | login lock (`retry_after` in the body)                                 | Wait; the lock clears itself. An owner can unlock by deleting the row in the `login_*` counters of `nest_rate_limits` (human decision). |
-| 429    | export in progress (`EXPORT_LOCK_SECONDS`, default 60)                 | One export per user at a time; retry after `Retry-After`.                                        |
-| 429    | `Idempotency-Key` request still running (`Retry-After: 2`)             | Retry the same request with the same key.                                                        |
-| 503    | PDF export: "The PDF could not be created right now"                  | Chromium missing, crashed or over `EXPORT_PDF_TIMEOUT_MS`. Check `CHROMIUM_PATH`, memory, the log line `PDF render failed`. xlsx still works. |
-| 503    | `/health`                                                              | Database unreachable: check PostgreSQL and `DATABASE_URL`. The proxy should stop sending traffic. |
-| 413    | body above the proxy limit or the API's JSON limit                     | Check the Caddy `request_body` sizes (section 2).                                                |
+| Status | Where                                                             | What to do                                                                                                                                    |
+| ------ | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 429    | per-user/IP limiter (`Too Many Attempts.`, `Retry-After` seconds) | Normal for a burst. The SPA waits for `Retry-After`. Raise the `THROTTLE_*` variable only if real users hit it.                               |
+| 429    | login lock (`retry_after` in the body)                            | Wait; the lock clears itself. An owner can unlock by deleting the row in the `login_*` counters of `nest_rate_limits` (human decision).       |
+| 429    | export in progress (`EXPORT_LOCK_SECONDS`, default 60)            | One export per user at a time; retry after `Retry-After`.                                                                                     |
+| 429    | `Idempotency-Key` request still running (`Retry-After: 2`)        | Retry the same request with the same key.                                                                                                     |
+| 503    | PDF export: "The PDF could not be created right now"              | Chromium missing, crashed or over `EXPORT_PDF_TIMEOUT_MS`. Check `CHROMIUM_PATH`, memory, the log line `PDF render failed`. xlsx still works. |
+| 503    | `/health`                                                         | Database unreachable: check PostgreSQL and `DATABASE_URL`. The proxy should stop sending traffic.                                             |
+| 413    | body above the proxy limit or the API's JSON limit                | Check the Caddy `request_body` sizes (section 2).                                                                                             |
 
 ## 11. Environment variables
 
 The authoritative list with meanings is the table in `README.md` ("Environment variables"). Added in M11b:
 
-| Variable       | Meaning                                                                                   |
-| -------------- | ----------------------------------------------------------------------------------------- |
-| `DB_POOL_MAX`  | Connections in the pg pool (default 10, clamped to 2..50). See section 9.                  |
+| Variable      | Meaning                                                                   |
+| ------------- | ------------------------------------------------------------------------- |
+| `DB_POOL_MAX` | Connections in the pg pool (default 10, clamped to 2..50). See section 9. |
 
 Groups: runtime (`NODE_ENV`, `PORT`), database (`DATABASE_URL`, `DB_POOL_MAX`), auth (`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`,
 `FRONTEND_ORIGIN`, `FRONTEND_URL`, `TRUST_PROXY_HOPS` / `TRUST_PROXY_CIDRS`), limits (`THROTTLE_API_PER_MINUTE`,

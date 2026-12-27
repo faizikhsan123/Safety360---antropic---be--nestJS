@@ -30,6 +30,6 @@ ENV STORAGE_ROOT=/data/storage
 RUN mkdir -p /data/storage && chown -R node:node /data
 VOLUME ["/data/storage"]
 USER node
-EXPOSE 8004
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -qO- http://127.0.0.1:8004/health || exit 1
+EXPOSE 8003
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 CMD wget -qO- http://127.0.0.1:8003/health || exit 1
 CMD ["node", "dist/main.js"]

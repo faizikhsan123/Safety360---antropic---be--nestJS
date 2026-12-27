@@ -188,8 +188,8 @@ describe('Users and own account', () => {
   it('pagination links are built from BETTER_AUTH_URL, never from the Host / X-Forwarded-Host headers', async () => {
     const b = await asOwner();
     const res = await b.get('/api/v1/users?per_page=1').set('Host', 'evil.example').set('X-Forwarded-Host', 'evil.example').expect(200);
-    expect(res.body.meta.path).toBe('http://localhost:8004/api/v1/users');
-    expect(res.body.links.first).toBe('http://localhost:8004/api/v1/users?per_page=1&page=1');
+    expect(res.body.meta.path).toBe('http://localhost:8003/api/v1/users');
+    expect(res.body.links.first).toBe('http://localhost:8003/api/v1/users?per_page=1&page=1');
     expect(JSON.stringify(res.body)).not.toContain('evil.example');
   });
 

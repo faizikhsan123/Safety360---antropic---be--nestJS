@@ -69,7 +69,7 @@ ignores), so they are preserved by **never letting Prisma manage migrations** an
 | Variable                                                                                           | Meaning                                                                                                                                                                                                     |
 | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NODE_ENV`                                                                                         | `production` (DEFAULT when unset: fail closed), `development`, `test`. Swagger is off in `production`.                                                                                                      |
-| `PORT`                                                                                             | HTTP port (default 8004; Laravel dev uses 8003).                                                                                                                                                            |
+| `PORT`                                                                                             | HTTP port (default 8003; Laravel dev uses 8003).                                                                                                                                                            |
 | `DATABASE_URL`                                                                                     | PostgreSQL URL of `safety360_nest` (never `safety360`).                                                                                                                                                     |
 | `BETTER_AUTH_SECRET`                                                                               | >= 32 chars; signs sessions and the CSRF token and the known-device cookie.                                                                                                                                 |
 | `BETTER_AUTH_URL`                                                                                  | Public base URL of this API (also the base of pagination links). `https://` in production.                                                                                                                  |
@@ -82,7 +82,7 @@ ignores), so they are preserved by **never letting Prisma manage migrations** an
 | `THROTTLE_ACCOUNT_UPDATES_PER_MINUTE`                                                              | `PUT /me` + `PUT /me/password` budget per user (default 6).                                                                                                                                                 |
 | `THROTTLE_PASSWORD_RESET_PER_MINUTE`                                                               | `POST /forgot-password` + `/reset-password` budget per IP (default 6).                                                                                                                                      |
 | `STORAGE_ROOT`                                                                                     | Private upload root (default `<cwd>/storage/private`, git-ignored). Same relative layout as Laravel `storage/app/private`, so point it at that folder to keep existing files. Back it up with the database. |
-| `DB_POOL_MAX`                                                                                      | Connections in the pg pool (default 10, clamped 2..50). Stock writes queue behind an advisory lock; see docs/RUNBOOK.md section 9. |
+| `DB_POOL_MAX`                                                                                      | Connections in the pg pool (default 10, clamped 2..50). Stock writes queue behind an advisory lock; see docs/RUNBOOK.md section 9.                                                                          |
 | `THROTTLE_CREATE_PER_MINUTE`                                                                       | `POST /attachments` (and later create routes) per user and route (default 30, Laravel `create` limiter).                                                                                                    |
 | `THROTTLE_UPLOAD_PER_MINUTE`                                                                       | Tech Docs uploads per user (default 10, Laravel `uploads`); used by the Tech Docs upload (M10a).                                                                                                            |
 | `THROTTLE_EXPORT_PER_MINUTE`                                                                       | Exports per user per minute (default 5, Laravel `exports`); in-memory counter like the other limiters.                                                                                                      |
@@ -122,7 +122,7 @@ never be mistaken for a proxy. Make sure the API port is reachable only from the
 ## Commands
 
 ```bash
-npm run start:dev       # watch mode on :8004
+npm run start:dev       # watch mode on :8003
 npm run build           # nest build -> dist/
 npm run lint            # eslint (type-aware) incl. prettier
 npm run typecheck       # tsc --noEmit
@@ -134,7 +134,7 @@ docker compose up --build   # API + Postgres (see docker-compose.yml; needs POST
 ```
 
 `npm test` runs Jest with `--experimental-vm-modules` because Better Auth is ESM-only (Jest then uses Node's `require(esm)`;
-needs Node >= 24.9). Docs: `http://localhost:8004/docs/api` (JSON at `/docs/api.json`), health: `/health`.
+needs Node >= 24.9). Docs: `http://localhost:8003/docs/api` (JSON at `/docs/api.json`), health: `/health`.
 
 ## Architecture notes
 

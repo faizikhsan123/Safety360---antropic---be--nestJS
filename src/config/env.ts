@@ -181,11 +181,11 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   const trust = loadTrustProxy(get);
   const env: AppEnv = {
     nodeEnv,
-    port: Number(get('PORT') ?? 8004),
+    port: Number(get('PORT') ?? 8003),
     databaseUrl: get('DATABASE_URL') ?? required('DATABASE_URL'),
     dbPoolMax: Math.min(Math.max(positiveInt(get('DB_POOL_MAX'), 10), 2), 50),
     authSecret,
-    authUrl: get('BETTER_AUTH_URL') ?? `http://localhost:${get('PORT') ?? 8004}`,
+    authUrl: get('BETTER_AUTH_URL') ?? `http://localhost:${get('PORT') ?? 8003}`,
     frontendOrigin: get('FRONTEND_ORIGIN') ?? 'http://localhost:5173',
     trustProxy: trust.value,
     cookieSecure: nodeEnv === 'production',
