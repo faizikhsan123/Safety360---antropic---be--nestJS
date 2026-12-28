@@ -46,9 +46,9 @@ export class UsersController {
   /** Add an account. Body: name, email, password, role (owner | admin | viewer, default viewer), area_ids (min 1 unless owner). */
   @Post()
   @HttpCode(201)
-  async store(@Body() body: unknown): Promise<{ data: UserResource }> {
+  async store(@Req() req: Request, @Body() body: unknown): Promise<{ data: UserResource }> {
     const input = (await this.requests.userInput(body)) as UserCreate;
-    const id = await this.users.createUser(input);
+    const id = await this.users.createUser(actorOf(req), input);
     return { data: await this.users.userResource(id) };
   }
 

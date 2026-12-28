@@ -4,6 +4,8 @@ import { hashPassword, verifyPassword } from '../auth/password';
 import { ROLE_OWNER, roleNameOf, type RoleName } from '../auth/permissions';
 import { paginate, type Paginated } from '../common/pagination/paginator';
 import type { ParsedListQuery } from '../common/query/list-query';
+import { ClockService } from '../common/clock/clock.service';
+import { MORPH_PREFIX } from '../prisma/extensions/audit-registry';
 import { MailService } from '../mail/mail.service';
 import { signInEmailChangedMail } from '../mail/notifications';
 import { validationException } from '../common/validation/validation-factory';
@@ -51,6 +53,7 @@ export class UsersService {
     private readonly presenter: UserPresenter,
     private readonly permissions: PermissionsService,
     private readonly mail: MailService,
+    private readonly clock: ClockService,
   ) {}
 
   // ---------- reads ----------
@@ -118,15 +121,18 @@ export class UsersService {
 
   // ---------- user management (Super Admin only) ----------
 
-  async createUser(data: {
-    name: string;
-    email: string;
-    password: string;
-    role: RoleName;
-    area_ids: number[];
-    must_change_password: boolean;
-    is_active: boolean;
-  }): Promise<number> {
+  async createUser(
+    actor: Actor,
+    data: {
+      name: string;
+      email: string;
+      password: string;
+      role: RoleName;
+      area_ids: number[];
+      must_change_password: boolean;
+      is_active: boolean;
+    },
+  ): Promise<number> {
     const hash = await hashPassword(data.password);
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
@@ -144,7 +150,23 @@ export class UsersService {
       });
       await tx.auth_account.create({ data: { userId: user.id, providerId: 'credential', accountId: String(user.id), password: hash } });
       // a Super Admin sees every area, so it carries no assignments; Admin and Viewer must have at least one (validated)
-      await this.syncAreas(tx, user.id, data.role === ROLE_OWNER ? [] : data.area_ids);
+      const areaIds = data.role === ROLE_OWNER ? [] : [...new Set(data.area_ids)];
+      await this.syncAreas(tx, user.id, areaIds);
+      await this.audit(
+        tx,
+        actor,
+        'created',
+        user.id,
+        {},
+        {
+          name: data.name,
+          email: data.email,
+          role: data.role,
+          is_active: data.is_active,
+          must_change_password: data.must_change_password,
+          areas: await this.areaCodes(tx, areaIds),
+        },
+      );
       return user.id;
     });
   }
@@ -171,13 +193,38 @@ export class UsersService {
     const revoke = await this.prisma.$transaction(async (tx) => {
       if (currentRole === ROLE_OWNER && (role !== ROLE_OWNER || !isActive))
         await this.assertNotLastSuperAdmin(tx, id, role !== ROLE_OWNER ? 'role' : 'is_active');
-      const before = new Set(
-        (await tx.user_areas.findMany({ where: { user_id: BigInt(id) }, select: { area_id: true } })).map((r) => String(r.area_id)),
-      );
+      const beforeIds = (await tx.user_areas.findMany({ where: { user_id: BigInt(id) }, select: { area_id: true } })).map((r) => r.area_id);
+      const before = new Set(beforeIds.map(String));
       const wantedAreas = role === ROLE_OWNER ? [] : [...new Set(data.area_ids)];
       const areasChanged = wantedAreas.length !== before.size || wantedAreas.some((a) => !before.has(String(a)));
-      await tx.auth_user.update({ where: { id }, data: { name: data.name, email: data.email, role, isActive, updatedAt: new Date() } });
+      // role is only written when the request carries one: an account with a custom role keeps it (roleNameOf shows it as viewer)
+      await tx.auth_user.update({
+        where: { id },
+        data: {
+          name: data.name,
+          email: data.email,
+          ...(data.role === undefined ? {} : { role: data.role }),
+          isActive,
+          updatedAt: new Date(),
+        },
+      });
       await this.syncAreas(tx, id, wantedAreas);
+      const old: Record<string, unknown> = {};
+      const now: Record<string, unknown> = {};
+      const track = (field: string, from: unknown, to: unknown) => {
+        if (from === to) return;
+        old[field] = from;
+        now[field] = to;
+      };
+      track('name', user.name, data.name);
+      track('email', user.email, data.email);
+      if (data.role !== undefined) track('role', user.role ?? null, data.role);
+      track('is_active', user.isActive, isActive);
+      if (areasChanged) {
+        old.areas = await this.areaCodes(tx, beforeIds.map(Number));
+        now.areas = await this.areaCodes(tx, wantedAreas);
+      }
+      if (Object.keys(now).length > 0) await this.audit(tx, actor, 'updated', id, old, now);
       return role !== currentRole || areasChanged || !isActive;
     });
     if (revoke) await this.endSessions(id);
@@ -186,7 +233,11 @@ export class UsersService {
   async resetUserPassword(actor: Actor, id: number, password: string, mustChange: boolean): Promise<void> {
     await this.findManaged(id);
     if (id === actor.id) throw new ForbiddenException(OWNER_LOCKED);
-    await this.setPassword(id, password, mustChange);
+    await this.prisma.$transaction(async (tx) => {
+      await this.setPassword(id, password, mustChange, tx);
+      // never the password or its hash: only the fact and the flag
+      await this.audit(tx, actor, 'updated', id, {}, { password_reset: true, must_change_password: mustChange }, 'password reset');
+    });
     await this.endSessions(id);
   }
 
@@ -204,6 +255,7 @@ export class UsersService {
         data: { isActive: false, deletedAt: now, updatedAt: now, email: `deleted+${id}.${now.getTime()}@deleted.invalid` },
       });
       await tx.auth_account.deleteMany({ where: { userId: id } });
+      await this.audit(tx, actor, 'deleted', id, { role: user.role ?? null, is_active: user.isActive }, {});
     });
     await this.endSessions(id);
   }
@@ -283,6 +335,44 @@ export class UsersService {
     await this.prisma.auth_session.deleteMany({
       where: { userId, ...(exceptSessionId === undefined ? {} : { id: { not: exceptSessionId } }) },
     });
+  }
+
+  /** History row of an account change (subject "users" -> activity_log; only a Super Admin can read it). Never carries a password, hash or token. */
+  private async audit(
+    tx: Prisma.TransactionClient,
+    actor: Actor,
+    event: 'created' | 'updated' | 'deleted',
+    subjectId: number,
+    old: Record<string, unknown>,
+    attributes: Record<string, unknown>,
+    description: string = event,
+  ): Promise<void> {
+    const now = this.clock.nowSeconds();
+    await tx.activity_log.create({
+      data: {
+        log_name: 'default',
+        description,
+        subject_type: `${MORPH_PREFIX}User`,
+        subject_id: BigInt(subjectId),
+        event,
+        causer_type: `${MORPH_PREFIX}User`,
+        causer_id: BigInt(actor.id),
+        attribute_changes: { old, attributes } as Prisma.InputJsonValue,
+        properties: [],
+        created_at: now,
+        updated_at: now,
+      },
+    });
+  }
+
+  /** Sorted area codes of area ids (history shows names, not ids). */
+  private async areaCodes(tx: Prisma.TransactionClient, ids: (number | bigint)[]): Promise<string> {
+    if (ids.length === 0) return '';
+    const rows = await tx.areas.findMany({ where: { id: { in: ids.map(BigInt) } }, select: { code: true } });
+    return rows
+      .map((r) => r.code)
+      .sort()
+      .join(', ');
   }
 
   /** `$user->areas()->sync($ids)`. Callers validated the ids; an id that vanished since fails on the areas FK (-> 5xx, not silent). */

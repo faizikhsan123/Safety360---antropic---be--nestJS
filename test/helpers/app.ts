@@ -44,11 +44,13 @@ export async function createTestApp(options: { controllers?: Type[] } = {}): Pro
   return { app, prisma: app.get(PrismaService), mail };
 }
 
-/** Empties the auth, user-area and throttle tables of the throwaway test DB (never other tables). */
+/** Empties the auth, user-area and throttle tables of the throwaway test DB (and the history rows of accounts; never other tables). */
 export async function resetAuthState(prisma: PrismaService): Promise<void> {
   await prisma.$executeRawUnsafe(
     'TRUNCATE auth_session, auth_account, auth_user, auth_verification, nest_rate_limits, user_areas, password_reset_tokens RESTART IDENTITY CASCADE',
   );
+  // account ids restart at 1: history rows of earlier accounts would be mistaken for the new ones
+  await prisma.$executeRawUnsafe(`DELETE FROM activity_log WHERE subject_type = 'App\\Models\\User'`);
 }
 
 export const TEST_AREA_CODES = ['T-GAS', 'T-IC'];

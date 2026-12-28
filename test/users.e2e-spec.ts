@@ -603,6 +603,61 @@ describe('Roles: Super Admin, Admin, Viewer (M12)', () => {
     await b.delete(`/api/v1/users/${spv.id}`).expect(204);
     await b.get(`/api/v1/users?filter[search]=sari`).expect((r) => expect(r.body.meta.total).toBe(0));
   });
+
+  it('account management leaves history rows (who, before -> after), never a password or hash; only the Super Admin can read them', async () => {
+    const b = await asOwner();
+    const spv = (await b.post('/api/v1/users', account({ role: 'admin', area_ids: [gas] })).expect(201)).body.data;
+    await b
+      .put(`/api/v1/users/${spv.id}`, { name: 'Sari SPV', email: 'sari@ptfi.demo', role: 'viewer', area_ids: [gas, ic], is_active: false })
+      .expect(200);
+    await b.post(`/api/v1/users/${spv.id}/reset-password`, { password: 'Secret2026x', must_change_password: true }).expect(200);
+    const history = (browser: Browser, id: number) =>
+      browser.get(`/api/v1/activity-log?filter[subject_type]=users&filter[subject_id]=${id}`);
+    const rows = (await history(b, spv.id).expect(200)).body.data as {
+      event: string;
+      causer: { id: number } | null;
+      changes: { field: string; old: unknown; new: unknown }[];
+    }[];
+    expect(rows.map((r) => r.event)).toEqual(['updated', 'updated', 'created']); // newest first
+    expect(rows.every((r) => r.causer?.id === ownerId)).toBe(true);
+    const changes = (r: (typeof rows)[number]) => Object.fromEntries(r.changes.map((c) => [c.field, [c.old, c.new]]));
+    expect(changes(rows[0])).toEqual({ password_reset: [null, true], must_change_password: [null, true] });
+    expect(changes(rows[1])).toMatchObject({ role: ['admin', 'viewer'], is_active: [true, false], areas: ['T-GAS', 'T-GAS, T-IC'] });
+    expect(changes(rows[2])).toMatchObject({ role: [null, 'admin'], areas: [null, 'T-GAS'] });
+    const stored = JSON.stringify(
+      await ctx.prisma.activity_log.findMany({ where: { subject_type: 'App\\Models\\User', subject_id: BigInt(spv.id) } }),
+      (_key, value: unknown) => (typeof value === 'bigint' ? String(value) : value),
+    );
+    expect(stored).not.toMatch(/Secret2026x|View12345|\$2[aby]\$|"password"/);
+
+    await b.delete(`/api/v1/users/${spv.id}`).expect(204);
+    expect(((await history(b, spv.id).expect(200)).body.data as { event: string }[])[0].event).toBe('deleted');
+
+    // Admin and Viewer cannot read the history of an account
+    await b.post('/api/v1/users', account({ email: 'adm@ptfi.demo', role: 'admin', area_ids: [gas] })).expect(201);
+    await seedViewer(ctx.prisma, { areaIds: [gas] });
+    for (const [email, password] of [
+      ['adm@ptfi.demo', 'View12345'],
+      ['viewer@example.test', VIEWER_PASSWORD],
+    ]) {
+      await (await login(email, password)).get(`/api/v1/activity-log?filter[subject_type]=users&filter[subject_id]=${ownerId}`).expect(403);
+    }
+  });
+
+  it('PUT /users/{id} without a role keeps the stored role (a custom role is not overwritten with viewer)', async () => {
+    const b = await asOwner();
+    const user = (await b.post('/api/v1/users', account({ role: 'viewer', area_ids: [gas] })).expect(201)).body.data;
+    await ctx.prisma.auth_user.update({ where: { id: user.id }, data: { role: 'techdoc-editor' } });
+    await b.put(`/api/v1/users/${user.id}`, { name: 'Renamed', email: 'sari@ptfi.demo', area_ids: [gas] }).expect(200);
+    const row = await ctx.prisma.auth_user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(row).toMatchObject({ role: 'techdoc-editor', name: 'Renamed' });
+    // an update that changes nothing writes no history row beyond the creation
+    await b.put(`/api/v1/users/${user.id}`, { name: 'Renamed', email: 'sari@ptfi.demo', area_ids: [gas] }).expect(200);
+    const count = await ctx.prisma.activity_log.count({
+      where: { subject_type: 'App\\Models\\User', subject_id: BigInt(user.id), event: 'updated' },
+    });
+    expect(count).toBe(1);
+  });
 });
 
 describe('PUT /me and PUT /me/password budget (L1)', () => {
