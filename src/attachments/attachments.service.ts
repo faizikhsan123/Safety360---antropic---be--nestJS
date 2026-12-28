@@ -83,6 +83,9 @@ export class AttachmentsService {
     const def = this.type(alias);
     if (!(await this.permissions.can(user.role, `${def.module}.${write ? 'update' : 'view'}`))) throw new ForbiddenException();
     if (write && def.superAdminWriteOnly && user.role !== ROLE_OWNER) throw new ForbiddenException(); // M12: shared master data
+    // Fail closed (M12 review): a parent without any area rule (neither areaScoped nor visibleWhere) is writable by the Super Admin only,
+    // so a parent registered later without area scoping can never be written across areas by an Admin.
+    if (write && !def.areaScoped && !def.visibleWhere && user.role !== ROLE_OWNER) throw new ForbiddenException();
 
     // L2: only the owner may read attachments of a soft-deleted parent (trashed view); a viewer gets 404.
     const withTrashed = !write && user.role === ROLE_OWNER;

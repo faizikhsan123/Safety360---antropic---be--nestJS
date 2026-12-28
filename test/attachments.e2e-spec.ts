@@ -4,13 +4,14 @@
  * denied writes, path traversal, deleted parents, throttle. Files go to a throw-away STORAGE_ROOT, never the Laravel storage.
  * Mapping: docs/PARITY.md "Attachments (M3)".
  */
-import type { INestApplication } from '@nestjs/common';
+import { ForbiddenException, type INestApplication } from '@nestjs/common';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type request from 'supertest';
 import { of } from 'rxjs';
 import { AttachableRegistry } from '../src/attachments/attachable.registry';
+import { AttachmentsService } from '../src/attachments/attachments.service';
 import { AttachmentUploadInterceptor } from '../src/attachments/upload.interceptor';
 import { StorageService } from '../src/storage/storage.service';
 import {
@@ -677,6 +678,30 @@ describe('Attachments (M3)', () => {
     ).toThrow();
     expect(registry.find('__proto__')).toBeUndefined();
     expect(registry.find(['equipment'])).toBeUndefined();
+  });
+
+  it('every registered parent is area scoped (areaScoped / visibleWhere) or marked Super Admin only', () => {
+    for (const parent of app.get(AttachableRegistry).all()) {
+      const scoped = parent.areaScoped || parent.visibleWhere !== undefined;
+      expect([parent.alias, scoped || parent.superAdminWriteOnly === true]).toEqual([parent.alias, true]);
+    }
+  });
+
+  it('fail closed: a parent without any area rule cannot be written by anyone but the Super Admin (reads are not affected)', async () => {
+    const registry = app.get(AttachableRegistry);
+    registry.register({
+      alias: 'ghost',
+      morphClass: 'App\\Models\\Ghost',
+      table: 'equipment',
+      module: 'master',
+      folder: 'ghost',
+      areaScoped: false,
+    });
+    const service = app.get(AttachmentsService);
+    const admin = { id: 999, role: 'admin' } as never;
+    await expect(service.parent(admin, 'ghost', 1, true)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.parent(admin, 'ghost', 1, false)).rejects.not.toBeInstanceOf(ForbiddenException);
+    await expect(service.parent({ id: 1, role: 'owner' }, 'ghost', 1, true)).rejects.not.toBeInstanceOf(ForbiddenException);
   });
 
   it('StorageService: put / stream / exists / delete round trip stays inside the root', async () => {
