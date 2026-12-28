@@ -1059,6 +1059,36 @@ describe('Admin role: write matrix (M12)', () => {
       expect(REFUSED).toContain(receipt.status);
       expect(await snapshot()).toEqual(before);
     });
+
+    it('relations inside the body: TBM attendees, SAP worker and the workers of a NEW incident from another area are refused, nothing changes', async () => {
+      const session = await post('/api/v1/tbm-sessions', tbmBody(A));
+      const entryBody = (over: Json = {}): Json => ({
+        contract_id: A.contract,
+        period: '2026-12',
+        worker_id: A.worker,
+        sap_position: 'Team Leader',
+        frm_verification: 4,
+        hse_meetings: 4,
+        hse_inspections: 4,
+        ...over,
+      });
+      const entry = await post('/api/v1/sap-entries', entryBody());
+      const before = await snapshot();
+      const attempts: [string, Promise<{ status: number }>][] = [
+        ['tbm create', admin.post('/api/v1/tbm-sessions', tbmBody(A, { attendee_ids: [A.worker, B.worker] }))],
+        ['tbm update', admin.put(`/api/v1/tbm-sessions/${session.id}`, tbmBody(A, { topic: 'Changed', attendee_ids: [B.worker] }))],
+        ['sap create (worker of B)', admin.post('/api/v1/sap-entries', entryBody({ period: '2027-01', worker_id: B.worker }))],
+        ['sap create (contract of B)', admin.post('/api/v1/sap-entries', entryBody({ period: '2027-02', contract_id: B.contract }))],
+        ['sap update', admin.put(`/api/v1/sap-entries/${entry.id}`, entryBody({ worker_id: B.worker, hse_meetings: 1 }))],
+        ['incident create', admin.post('/api/v1/incidents', incidentBody(A, { worker_ids: [B.worker] }))],
+        ['incident create (both areas)', admin.post('/api/v1/incidents', incidentBody(A, { worker_ids: [A.worker, B.worker] }))],
+      ];
+      for (const [label, pending] of attempts) {
+        const res = await pending;
+        expect([label, REFUSED.includes(res.status)]).toEqual([label, true]);
+      }
+      expect(await snapshot()).toEqual(before);
+    });
   });
 
   describe('a Viewer stays read only', () => {
