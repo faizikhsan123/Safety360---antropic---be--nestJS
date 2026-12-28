@@ -1,3 +1,4 @@
+import { ROLE_OWNER } from '../auth/permissions';
 import { Injectable } from '@nestjs/common';
 import { AreaAccessService, type AreaUser } from '../areas/area-access.service';
 import { toBigIntId } from '../common/http/numeric-id.pipe';
@@ -159,7 +160,7 @@ export class ToolStockService {
   // ---------- ledger ----------
 
   private async ledgerSql(user: AreaUser, f: ToolFilters): Promise<Prisma.Sql> {
-    const trashedOnly = f.trashed === 'only';
+    const trashedOnly = f.trashed === 'only' && user.role === ROLE_OWNER; // deleted receipts: Super Admin only
     const scope = await this.areas.visibleTo(user);
     const ids = 'area_id' in scope ? scope.area_id.in : null;
     const where: Prisma.Sql[] = [Prisma.sql`TRUE`];

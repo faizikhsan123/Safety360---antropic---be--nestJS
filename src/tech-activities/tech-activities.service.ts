@@ -1,3 +1,4 @@
+import { ROLE_OWNER } from '../auth/permissions';
 import { HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { AreaAccessService, type AreaUser } from '../areas/area-access.service';
@@ -274,7 +275,7 @@ export class TechActivitiesService {
     const term = searchTerm(f.search);
     if (term !== '') and.push(await this.searchWhere(term));
 
-    const mode = first('trashed');
+    const mode = user.role === ROLE_OWNER ? first('trashed') : undefined; // deleted records: Super Admin only
     const trashed = mode === 'with' ? WITH_TRASHED : mode === 'only' ? ONLY_TRASHED : {};
     return { parsed, where: { ...trashed, AND: and } };
   }

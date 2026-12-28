@@ -304,6 +304,9 @@ describe('Training (M5)', () => {
       await owner.put(`${RECORDS}/${id}`, body()).expect(404); // deleted records cannot be edited
       expect(await total('?filter[trashed]=only')).toBe(1);
       expect(await total('?filter[trashed]=with')).toBe(1);
+      const reader = await makeViewer([areas.gas]);
+      expect(await total('?filter[trashed]=only', reader)).toBe(0); // owner only: ignored for anyone else
+      expect(await total('?filter[trashed]=with', reader)).toBe(0);
       expect(await total('')).toBe(0);
       expect((await owner.get(`${RECORDS}/${id}`).expect(200)).body.data.deleted_at).not.toBeNull(); // show includes deleted ones
       // a certificate cannot be added to a deleted record (404 through the parent)

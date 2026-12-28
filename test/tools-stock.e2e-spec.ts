@@ -141,6 +141,11 @@ describe('Tool stock, receipts, issues and cards (M7)', () => {
     expect(await balance()).toBe(2);
     await owner.get('/api/v1/tool-receipts').expect((r) => expect(r.body.meta.total).toBe(1));
     await owner.get('/api/v1/tool-receipts?filter[trashed]=only').expect((r) => expect(r.body.data.map((x: Json) => x.id)).toEqual([id]));
+    const reader = await makeViewer([w.gas, w.ic]);
+    const readerPlain = (await reader.get('/api/v1/tool-ledger').expect(200)).body;
+    const readerOnly = (await reader.get('/api/v1/tool-ledger?filter[trashed]=only').expect(200)).body;
+    expect(readerOnly.meta.total).toBe(readerPlain.meta.total); // owner only: ignored for anyone else
+    expect((readerOnly.data as Json[]).some((r) => r.type === 'In' && r.id === id)).toBe(false);
     await owner.post(`/api/v1/tool-receipts/${id}/restore`).expect(200);
     expect(await balance()).toBe(22);
     await owner.delete(`/api/v1/tool-receipts/${id}`).expect(204);

@@ -305,7 +305,8 @@ describe('PPE stock, issues, receipts and cards (M6)', () => {
     const gas = await makeViewer([w.gas], 'gas@example.test');
     expect((await gas.get(stockUrl).expect(200)).body.summary.total_balance).toBe(8);
     expect((await gas.get(`/api/v1/ppe-ledger`).expect(200)).body.meta.total).toBe(2);
-    expect((await gas.get(`/api/v1/ppe-ledger?filter[trashed]=only`).expect(200)).body.meta.total).toBe(0);
+    // filter[trashed] is owner only: for a viewer it is ignored (the plain ledger), it never shows deleted rows
+    expect((await gas.get(`/api/v1/ppe-ledger?filter[trashed]=only`).expect(200)).body.meta.total).toBe(2);
     await gas.get(`/api/v1/ppe-receipts/${r.id}`).expect(200);
     const none = await makeViewer([], 'none@example.test');
     const empty = (await none.get(stockUrl).expect(200)).body;
@@ -347,6 +348,12 @@ describe('PPE stock, issues, receipts and cards (M6)', () => {
       deleted_at: expect.stringMatching(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/),
     });
     expect((await owner.get('/api/v1/ppe-ledger').expect(200)).body.meta.total).toBe(3);
+    // owner only: a deleted receipt does not show for anyone else, whatever the filter says
+    const reader = await makeViewer([w.gas, w.ic], 'reader@example.test');
+    const readerPlain = (await reader.get('/api/v1/ppe-ledger').expect(200)).body;
+    const readerOnly = (await reader.get('/api/v1/ppe-ledger?filter[trashed]=only').expect(200)).body;
+    expect(readerOnly.meta.total).toBe(readerPlain.meta.total);
+    expect((readerOnly.data as Json[]).some((r) => r.type === 'In' && r.id === second.id)).toBe(false);
   });
 
   it('empty sizes and negative balances keep their own stock card', async () => {

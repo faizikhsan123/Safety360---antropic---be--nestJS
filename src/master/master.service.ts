@@ -142,7 +142,8 @@ export class MasterService {
 
   /** Spatie filters + the area scope, as one Prisma where (the scope cannot be widened by a filter). */
   private async listWhere(def: MasterDef, user: AreaUser, parsed: ParsedListQuery): Promise<Row> {
-    const mode = parsed.filters.trashed?.[0];
+    // deleted records are for the Super Admin only (a Viewer and an Admin get the plain list, like incidents / TBM)
+    const mode = user.role === ROLE_OWNER ? parsed.filters.trashed?.[0] : undefined;
     const and: Row[] = [];
     if (def.areaScoped) and.push(await this.areas.visibleTo(user));
 

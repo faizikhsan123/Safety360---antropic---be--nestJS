@@ -247,6 +247,18 @@ describe('Master data (generic controller)', () => {
       expect(only.body.meta.total).toBe(1);
       expect(only.body.data[0].id).toBe(Number(id));
 
+      // a deleted record is for the Super Admin only: the filter is ignored for anyone else (Viewer, and so Admin: same code path)
+      const liveAreas = (await ctx.prisma.areas.findMany({ select: { id: true } })).map((a) => Number(a.id));
+      await seedViewer(ctx.prisma, { areaIds: liveAreas });
+      const reader = newBrowser();
+      await reader.login('viewer@example.test', VIEWER_PASSWORD);
+      const plainIds = ((await reader.get(url).expect(200)).body.data as { id: number }[]).map((r) => r.id);
+      for (const mode of ['only', 'with']) {
+        const ignored = ((await reader.get(`${url}?filter[trashed]=${mode}`).expect(200)).body.data as { id: number }[]).map((r) => r.id);
+        expect(ignored).toEqual(plainIds);
+        expect(ignored).not.toContain(Number(id));
+      }
+
       // show still returns it; deleting or editing it again is 404
       const shown = await owner.get(`${url}/${id}`).expect(200);
       expect(shown.body.data.deleted_at).not.toBeNull();

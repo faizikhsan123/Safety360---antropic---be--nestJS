@@ -244,6 +244,9 @@ describe('Tools catalog: categories, tools, templates (M7)', () => {
     await owner.delete(`/api/v1/tools/${w.tool.retired}`).expect(204);
     await owner.get('/api/v1/tools').expect((r) => expect(r.body.meta.total).toBe(2));
     await owner.get('/api/v1/tools?filter[trashed]=with').expect((r) => expect(r.body.meta.total).toBe(3));
+    const reader = await makeViewer([w.gas, w.ic]);
+    await reader.get('/api/v1/tools?filter[trashed]=with').expect((r) => expect(r.body.meta.total).toBe(2)); // owner only
+    await reader.get('/api/v1/tools?filter[trashed]=only').expect((r) => expect(r.body.meta.total).toBe(2));
     await owner
       .get(`/api/v1/tools/${w.tool.retired}`)
       .expect(200)

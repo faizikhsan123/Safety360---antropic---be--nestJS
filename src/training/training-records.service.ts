@@ -1,3 +1,4 @@
+import { ROLE_OWNER } from '../auth/permissions';
 import { HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AreaAccessService, type AreaUser } from '../areas/area-access.service';
 import { AttachmentsService } from '../attachments/attachments.service';
@@ -208,7 +209,7 @@ export class TrainingRecordsService {
     }
     if (truthy(f.overdue)) and.push({ status: STATUS_SCHEDULED, scheduled_date: { lt: parseYmd(this.clock.today()) ?? undefined } });
 
-    return { parsed, where: { ...trashedWhere(first('trashed')), AND: and } };
+    return { parsed, where: { ...trashedWhere(user.role === ROLE_OWNER ? first('trashed') : null), AND: and } };
   }
 
   /** Default `-updated_at`; empty dates (scheduled / waiting records) are last in both directions; `id` breaks ties. */

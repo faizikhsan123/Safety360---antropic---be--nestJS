@@ -555,6 +555,9 @@ describe('Technical activity (M4)', () => {
     expect(await ids('')).not.toContain(a.id);
     expect(await ids('?filter[trashed]=only')).toEqual([a.id]);
     expect(await ids('?filter[trashed]=with')).toContain(a.id);
+    const reader = await makeViewer([w.gas, w.ic]);
+    expect(await ids('?filter[trashed]=only', reader)).toEqual(await ids('', reader)); // owner only: ignored for anyone else
+    expect(await ids('?filter[trashed]=with', reader)).not.toContain(a.id);
     expect((await owner.get(`${URL}/${a.id}`).expect(200)).body.data).toMatchObject({ number: a.number });
     await owner.put(`${URL}/${a.id}`, body()).expect(404);
     await owner.delete(`${URL}/${a.id}`).expect(404);
