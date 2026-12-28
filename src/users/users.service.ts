@@ -1,11 +1,12 @@
 import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { hashPassword, verifyPassword } from '../auth/password';
-import { ROLE_OWNER, ROLE_VIEWER } from '../auth/permissions';
+import { ROLE_OWNER, roleNameOf, type RoleName } from '../auth/permissions';
 import { paginate, type Paginated } from '../common/pagination/paginator';
 import type { ParsedListQuery } from '../common/query/list-query';
 import { MailService } from '../mail/mail.service';
 import { signInEmailChangedMail } from '../mail/notifications';
+import { validationException } from '../common/validation/validation-factory';
 import { PrismaService } from '../prisma/prisma.service';
 import { USER_SELECT, UserPresenter, type MeResource, type UserResource, type UserRow } from './user.resource';
 import { PermissionsService } from '../auth/permissions.service';
@@ -22,11 +23,22 @@ export const USER_SORTS = {
 export const USER_ALLOWED_SORTS = Object.keys(USER_SORTS);
 export const USER_ALLOWED_FILTERS = ['search', 'is_active'] as const;
 
+export const LAST_SUPER_ADMIN = 'There must always be at least one active Super Admin.';
+export const OWN_ROLE_LOCKED = 'You cannot change your own role.';
+export const OWN_ACTIVE_LOCKED = 'You cannot deactivate your own account.';
+export const OWN_DELETE_LOCKED = 'You cannot delete your own account.';
+
+/** The account that performs a management call (taken from the session, never from the body). */
+export interface Actor {
+  id: number;
+}
+
 const notFound = (id: number | string): NotFoundException =>
   new NotFoundException(`No query results for model [App\\Models\\User] ${String(id)}`);
 
 /**
- * Account rules (K08, K17, K18): one owner, read-only viewers managed by the owner. Port of App\Services\UserService
+ * Account rules (K08, K17, K18; M12): Super Admins (role "owner", several allowed), Admins (SPV, write inside their areas) and
+ * read-only Viewers, all managed by a Super Admin only. Port of App\Services\UserService
  * and of UserController's list query. Identity rows are auth_user + auth_account (Better Auth); the role is auth_user.role.
  * Mass assignment: every write copies named fields from validated input; request bodies are never spread into Prisma.
  */
@@ -92,25 +104,25 @@ export class UsersService {
     });
   }
 
-  /** A read-only user as a resource; the main account answers 403 (it cannot delete or deactivate itself). */
-  async findViewer(id: number): Promise<UserRow> {
+  /** An account the Super Admin manages (any role). 404 when unknown / deleted. */
+  async findManaged(id: number): Promise<UserRow> {
     const user = await this.prisma.auth_user.findFirst({ where: { id, deletedAt: null }, select: USER_SELECT });
     if (!user) throw notFound(id);
-    if (user.role === ROLE_OWNER) throw new ForbiddenException(OWNER_LOCKED);
     return user;
   }
 
-  async viewerResource(id: number): Promise<UserResource> {
-    const [resource] = await this.presenter.present([await this.findViewer(id)]);
+  async userResource(id: number): Promise<UserResource> {
+    const [resource] = await this.presenter.present([await this.findManaged(id)]);
     return resource;
   }
 
-  // ---------- user management (owner only) ----------
+  // ---------- user management (Super Admin only) ----------
 
-  async createViewer(data: {
+  async createUser(data: {
     name: string;
     email: string;
     password: string;
+    role: RoleName;
     area_ids: number[];
     must_change_password: boolean;
     is_active: boolean;
@@ -123,7 +135,7 @@ export class UsersService {
           name: data.name,
           email: data.email,
           emailVerified: true,
-          role: ROLE_VIEWER,
+          role: data.role,
           isActive: data.is_active,
           mustChangePassword: data.must_change_password,
           passwordChangedAt: now,
@@ -131,42 +143,79 @@ export class UsersService {
         select: { id: true },
       });
       await tx.auth_account.create({ data: { userId: user.id, providerId: 'credential', accountId: String(user.id), password: hash } });
-      await this.syncAreas(tx, user.id, data.area_ids);
+      // a Super Admin sees every area, so it carries no assignments; Admin and Viewer must have at least one (validated)
+      await this.syncAreas(tx, user.id, data.role === ROLE_OWNER ? [] : data.area_ids);
       return user.id;
     });
   }
 
-  /** Name, email, areas, active flag. A deactivated user is signed out everywhere at once. */
-  async updateViewer(id: number, data: { name: string; email: string; area_ids: number[]; is_active?: boolean }): Promise<void> {
-    const user = await this.findViewer(id);
+  /**
+   * Name, email, role, areas, active flag. Rules (M12): you cannot change your own role, deactivate yourself or edit yourself here
+   * (use My account); the last active Super Admin cannot be demoted or deactivated. A deactivated user is signed out everywhere;
+   * so is a user whose role or areas changed (the old session would otherwise keep working with stale expectations).
+   */
+  async updateUser(
+    actor: Actor,
+    id: number,
+    data: { name: string; email: string; role?: RoleName; area_ids: number[]; is_active?: boolean },
+  ): Promise<void> {
+    const user = await this.findManaged(id);
+    const currentRole = roleNameOf(user.role);
+    const role = data.role ?? currentRole;
     const isActive = data.is_active ?? user.isActive;
-    await this.prisma.$transaction(async (tx) => {
-      await tx.auth_user.update({ where: { id }, data: { name: data.name, email: data.email, isActive, updatedAt: new Date() } });
-      await this.syncAreas(tx, id, data.area_ids);
+    if (id === actor.id) {
+      if (role !== currentRole) throw validationException({ role: [OWN_ROLE_LOCKED] });
+      if (!isActive) throw validationException({ is_active: [OWN_ACTIVE_LOCKED] });
+      throw new ForbiddenException(OWNER_LOCKED); // name / email / password of your own account: My account
+    }
+    const revoke = await this.prisma.$transaction(async (tx) => {
+      if (currentRole === ROLE_OWNER && (role !== ROLE_OWNER || !isActive))
+        await this.assertNotLastSuperAdmin(tx, id, role !== ROLE_OWNER ? 'role' : 'is_active');
+      const before = new Set(
+        (await tx.user_areas.findMany({ where: { user_id: BigInt(id) }, select: { area_id: true } })).map((r) => String(r.area_id)),
+      );
+      const wantedAreas = role === ROLE_OWNER ? [] : [...new Set(data.area_ids)];
+      const areasChanged = wantedAreas.length !== before.size || wantedAreas.some((a) => !before.has(String(a)));
+      await tx.auth_user.update({ where: { id }, data: { name: data.name, email: data.email, role, isActive, updatedAt: new Date() } });
+      await this.syncAreas(tx, id, wantedAreas);
+      return role !== currentRole || areasChanged || !isActive;
     });
-    if (!isActive) await this.endSessions(id);
+    if (revoke) await this.endSessions(id);
   }
 
-  async resetViewerPassword(id: number, password: string, mustChange: boolean): Promise<void> {
-    await this.findViewer(id);
+  async resetUserPassword(actor: Actor, id: number, password: string, mustChange: boolean): Promise<void> {
+    await this.findManaged(id);
+    if (id === actor.id) throw new ForbiddenException(OWNER_LOCKED);
     await this.setPassword(id, password, mustChange);
     await this.endSessions(id);
   }
 
   /** Soft delete: the account can no longer sign in; its name stays in history, its email can be used again. */
-  async deleteViewer(id: number): Promise<void> {
-    await this.findViewer(id);
+  async deleteUser(actor: Actor, id: number): Promise<void> {
+    const user = await this.findManaged(id);
+    if (id === actor.id) throw validationException({ user: [OWN_DELETE_LOCKED] });
     const now = new Date();
-    await this.prisma.$transaction([
+    await this.prisma.$transaction(async (tx) => {
+      if (user.role === ROLE_OWNER) await this.assertNotLastSuperAdmin(tx, id, 'user');
       // The email is replaced by an unroutable tombstone so Better Auth can never match a deleted account by email
       // and the address is free again (Laravel only has its partial unique index for that).
-      this.prisma.auth_user.update({
+      await tx.auth_user.update({
         where: { id },
         data: { isActive: false, deletedAt: now, updatedAt: now, email: `deleted+${id}.${now.getTime()}@deleted.invalid` },
-      }),
-      this.prisma.auth_account.deleteMany({ where: { userId: id } }),
-    ]);
+      });
+      await tx.auth_account.deleteMany({ where: { userId: id } });
+    });
     await this.endSessions(id);
+  }
+
+  /**
+   * Locks every active Super Admin row (so two Super Admins demoting each other at the same moment serialise) and refuses when
+   * `targetId` is the only one left.
+   */
+  private async assertNotLastSuperAdmin(tx: Prisma.TransactionClient, targetId: number, field: string): Promise<void> {
+    const active = await tx.$queryRaw<{ id: number }[]>`SELECT "id" FROM auth_user
+      WHERE "role" = ${ROLE_OWNER} AND "isActive" = TRUE AND "deletedAt" IS NULL ORDER BY "id" FOR UPDATE`;
+    if (active.some((row) => row.id === targetId) && active.length <= 1) throw validationException({ [field]: [LAST_SUPER_ADMIN] });
   }
 
   // ---------- own account ----------

@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { ROLE_NAMES, ROLE_OWNER, ROLE_VIEWER, roleNameOf, type RoleName } from '../auth/permissions';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from './users.service';
 import {
   PASSWORD_MESSAGES,
   boolInput,
+  inList,
   passwordDefaults,
   requiredIf,
   validate,
@@ -24,10 +26,13 @@ const EMAIL_TAKEN: Messages = { 'email.unique': 'Email already used by another a
 export interface UserWrite {
   name: string;
   email: string;
+  /** Absent on an update = the account keeps its role. */
+  role?: RoleName;
   area_ids: number[];
   is_active?: boolean;
 }
 export interface UserCreate extends UserWrite {
+  role: RoleName;
   password: string;
   must_change_password: boolean;
   is_active: boolean;
@@ -78,16 +83,31 @@ export class AccountRequests {
     };
   }
 
-  /** POST /users (UserRequest, creating) and PUT /users/{id} (updating). Returns only the whitelisted fields. */
+  /**
+   * POST /users (UserRequest, creating) and PUT /users/{id} (updating). Returns only the whitelisted fields.
+   * M12: `role` is owner | admin | viewer (default: viewer when creating, the current role when updating). Admin and Viewer need
+   * at least one area; a Super Admin sees every area, so `area_ids` is optional for it and ignored.
+   */
   async userInput(body: unknown, updatingId?: number): Promise<UserCreate | UserWrite> {
     const input = lowerEmail(body);
     const creating = updatingId === undefined;
+    let current: RoleName = ROLE_VIEWER;
+    if (!creating) {
+      const row = await this.prisma.auth_user.findFirst({ where: { id: updatingId, deletedAt: null }, select: { role: true } });
+      current = roleNameOf(row?.role); // an unknown id fails later with 404; validation (422) answers first like Laravel
+    }
+    const requested = typeof input.role === 'string' ? input.role : undefined;
+    // an invalid role is reported by the `role` rule below; the area rule then follows the role that is in effect
+    const role: RoleName =
+      requested !== undefined && (ROLE_NAMES as readonly string[]).includes(requested) ? (requested as RoleName) : current;
+    const needsAreas = role !== ROLE_OWNER;
     await validate(
       input,
       {
         name: ['required', 'string', 'max:255'],
         email: ['required', 'string', 'email', 'max:255', this.uniqueEmail(updatingId)],
-        area_ids: ['required', 'array', 'min:1'],
+        role: ['sometimes', 'string', inList(ROLE_NAMES)],
+        area_ids: needsAreas ? ['required', 'array', 'min:1'] : ['nullable', 'array'],
         'area_ids.*': ['integer', 'distinct', this.existingArea()],
         is_active: ['sometimes', 'boolean'],
         ...(creating
@@ -104,12 +124,14 @@ export class AccountRequests {
     const base: UserWrite = {
       name: input.name as string,
       email: input.email as string,
-      area_ids: (input.area_ids as unknown[]).map((v) => Number(v)),
+      ...(requested === undefined ? {} : { role }),
+      area_ids: Array.isArray(input.area_ids) ? (input.area_ids as unknown[]).map((v) => Number(v)) : [],
       ...(input.is_active === undefined ? {} : { is_active: boolInput(input.is_active, true) }),
     };
     if (!creating) return base;
     return {
       ...base,
+      role,
       password: input.password as string,
       must_change_password: boolInput(input.must_change_password, true),
       is_active: boolInput(input.is_active, true),
