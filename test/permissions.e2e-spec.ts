@@ -3,7 +3,16 @@
  * the route list is read from the registered controllers, so every NEW route is covered automatically.
  */
 import type { INestApplication } from '@nestjs/common';
-import { ALL_PERMISSIONS, EXTRA, MODULES, ROLE_OWNER, ROLE_VIEWER, VIEWER_PERMISSIONS } from '../src/auth/permissions';
+import {
+  ADMIN_PERMISSIONS,
+  ALL_PERMISSIONS,
+  EXTRA,
+  MODULES,
+  ROLE_ADMIN,
+  ROLE_OWNER,
+  ROLE_VIEWER,
+  VIEWER_PERMISSIONS,
+} from '../src/auth/permissions';
 import { PermissionsService } from '../src/auth/permissions.service';
 import {
   Browser,
@@ -74,11 +83,39 @@ describe('Permissions', () => {
 
     it('the rows of roles / permissions / role_has_permissions match the catalogue (guard "web")', async () => {
       const roles = await ctx.prisma.roles.findMany({ where: { guard_name: 'web' } });
-      expect(roles.map((r) => r.name).sort()).toEqual([ROLE_OWNER, ROLE_VIEWER]);
+      expect(roles.map((r) => r.name).sort()).toEqual([ROLE_ADMIN, ROLE_OWNER, ROLE_VIEWER]);
       const rows = await ctx.prisma.permissions.findMany({ where: { guard_name: 'web' } });
       expect(rows.map((p) => p.name).sort()).toEqual([...ALL_PERMISSIONS].sort());
       expect(await permissions.forRole(ROLE_OWNER)).toEqual([...ALL_PERMISSIONS].sort());
       expect(await permissions.forRole(ROLE_VIEWER)).toEqual([...VIEWER_PERMISSIONS].sort());
+      expect(await permissions.forRole(ROLE_ADMIN)).toEqual([...ADMIN_PERMISSIONS].sort());
+    });
+
+    it('M12: the Admin holds 47 permissions: every module action except user.* and the settings writes, plus techdoc.manage', () => {
+      expect(ADMIN_PERMISSIONS).toHaveLength(47);
+      for (const p of [
+        'user.view',
+        'user.create',
+        'user.update',
+        'user.delete',
+        'user.manage',
+        'settings.create',
+        'settings.update',
+        'settings.delete',
+      ]) {
+        expect(ADMIN_PERMISSIONS).not.toContain(p);
+      }
+      for (const p of [
+        'master.create',
+        'master.update',
+        'master.delete',
+        'settings.view',
+        'techdoc.manage',
+        'incident.delete',
+        'tools.update',
+      ]) {
+        expect(ADMIN_PERMISSIONS).toContain(p);
+      }
     });
 
     it('sync() is idempotent and heals drift (a missing owner permission, an extra viewer permission)', async () => {
@@ -99,7 +136,8 @@ describe('Permissions', () => {
     it('there is no owner bypass: an unknown permission is denied for the owner too; unknown or missing roles hold nothing', async () => {
       expect(await permissions.can(ROLE_OWNER, 'user.manage')).toBe(true);
       expect(await permissions.can(ROLE_OWNER, 'made.up')).toBe(false);
-      expect(await permissions.can('admin', 'user.manage')).toBe(false);
+      expect(await permissions.can(ROLE_ADMIN, 'user.manage')).toBe(false);
+      expect(await permissions.can(ROLE_ADMIN, 'master.create')).toBe(true);
       expect(await permissions.can(null, 'master.view')).toBe(false);
       expect(await permissions.forRole(undefined)).toEqual([]);
     });

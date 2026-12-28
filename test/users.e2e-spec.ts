@@ -4,7 +4,8 @@
  */
 import type { INestApplication } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
-import { VIEWER_PERMISSIONS } from '../src/auth/permissions';
+import { ADMIN_PERMISSIONS, VIEWER_PERMISSIONS } from '../src/auth/permissions';
+import { createUserWithPassword } from '../src/auth/seed';
 import {
   Browser,
   OWNER_EMAIL,
@@ -188,8 +189,8 @@ describe('Users and own account', () => {
   it('pagination links are built from BETTER_AUTH_URL, never from the Host / X-Forwarded-Host headers', async () => {
     const b = await asOwner();
     const res = await b.get('/api/v1/users?per_page=1').set('Host', 'evil.example').set('X-Forwarded-Host', 'evil.example').expect(200);
-    expect(res.body.meta.path).toBe('http://localhost:8003/api/v1/users');
-    expect(res.body.links.first).toBe('http://localhost:8003/api/v1/users?per_page=1&page=1');
+    expect(res.body.meta.path).toBe(`${process.env.BETTER_AUTH_URL}/api/v1/users`);
+    expect(res.body.links.first).toBe(`${process.env.BETTER_AUTH_URL}/api/v1/users?per_page=1&page=1`);
     expect(JSON.stringify(res.body)).not.toContain('evil.example');
   });
 
@@ -256,18 +257,19 @@ describe('Users and own account', () => {
     expect((await b.post('/api/v1/users', body).expect(201)).body.data.must_change_password).toBe(true);
   });
 
-  it('POST /users: mass assignment is ignored (role, is_active=owner tricks, ids)', async () => {
+  it('POST /users: mass assignment is ignored (ids, permissions, flags); only the whitelisted role field changes the role (M12)', async () => {
     const b = await asOwner();
     const res = await b
-      .post(
-        '/api/v1/users',
-        newViewer({ role: 'owner', id: 1, permissions: ['user.manage'], email_verified_at: 'x', deletedAt: '2020-01-01' }),
-      )
+      .post('/api/v1/users', newViewer({ id: 1, permissions: ['user.manage'], email_verified_at: 'x', deletedAt: '2020-01-01' }))
       .expect(201);
-    expect(res.body.data.role).toBe('viewer');
+    expect(res.body.data.role).toBe('viewer'); // no role sent: read-only, like before M12
     expect(res.body.data.id).not.toBe(1);
     const row = await ctx.prisma.auth_user.findUniqueOrThrow({ where: { id: res.body.data.id } });
     expect([row.role, row.deletedAt]).toEqual(['viewer', null]);
+    // an unknown role is refused, never stored
+    const bad = await b.post('/api/v1/users', newViewer({ email: 'bad@ptfi.demo', role: 'superuser' })).expect(422);
+    expect(Object.keys(bad.body.errors)).toEqual(['role']);
+    expect(await ctx.prisma.auth_user.count({ where: { email: 'bad@ptfi.demo' } })).toBe(0);
   });
 
   it('POST /users validation: required, unique email, areas, password rules, deleted area', async () => {
@@ -384,14 +386,19 @@ describe('Users and own account', () => {
     await new Browser(app).login('budi@ptfi.demo', 'View12345');
   });
 
-  it('the owner account cannot be edited, deactivated, deleted or reset on /users (403), unknown ids are 404', async () => {
+  it('your own account cannot be edited, demoted, deactivated, deleted or reset on /users (422 / 403), unknown ids are 404', async () => {
     const b = await asOwner();
     const locked = 'The Super Admin account cannot be changed here. Use My account instead.';
 
-    const put = await b.put(`/api/v1/users/${ownerId}`, { name: 'X', email: OWNER_EMAIL, area_ids: [gas], is_active: false }).expect(403);
+    // M12: the signed-in Super Admin cannot deactivate, demote or delete themselves (422 with a clear message); other edits go to /me (403)
+    const self = await b.put(`/api/v1/users/${ownerId}`, { name: 'X', email: OWNER_EMAIL, area_ids: [gas], is_active: false }).expect(422);
+    expect(self.body.errors).toEqual({ is_active: ['You cannot deactivate your own account.'] });
+    const demote = await b.put(`/api/v1/users/${ownerId}`, { name: 'X', email: OWNER_EMAIL, role: 'viewer', area_ids: [gas] }).expect(422);
+    expect(demote.body.errors).toEqual({ role: ['You cannot change your own role.'] });
+    const put = await b.put(`/api/v1/users/${ownerId}`, { name: 'X', email: OWNER_EMAIL, area_ids: [gas] }).expect(403);
     expect(put.body).toEqual({ message: locked });
-    expect((await b.delete(`/api/v1/users/${ownerId}`).expect(403)).body.message).toBe(locked);
-    await b.post(`/api/v1/users/${ownerId}/reset-password`, { password: 'Fresh2026' }).expect(403);
+    expect((await b.delete(`/api/v1/users/${ownerId}`).expect(422)).body.errors).toEqual({ user: ['You cannot delete your own account.'] });
+    expect((await b.post(`/api/v1/users/${ownerId}/reset-password`, { password: 'Fresh2026' }).expect(403)).body.message).toBe(locked);
     await b.put('/api/v1/users/999999', { name: 'X', email: 'x@x.demo', area_ids: [gas] }).expect(404);
 
     // Laravel order: the Form Request (422) runs before the controller's 403 / 404
@@ -443,6 +450,158 @@ describe('Users and own account', () => {
     expect(statuses[1]).toBe(422); // the loser: either the pre-check or the index; never 500
     const loser = raced.find((r) => r.status === 422)!;
     expect(loser.body.errors.email).toEqual(['Email already used by another account']);
+  });
+});
+
+describe('Roles: Super Admin, Admin, Viewer (M12)', () => {
+  let ctx: TestContext;
+  let app: INestApplication;
+  let gas: number;
+  let ic: number;
+  let ownerId: number;
+  let restoreEnv: () => void;
+
+  beforeAll(async () => {
+    restoreEnv = withEnv({ THROTTLE_ACCOUNT_UPDATES_PER_MINUTE: '1000', THROTTLE_API_PER_MINUTE: '10000' });
+    ctx = await createTestApp();
+    app = ctx.app;
+  });
+  afterAll(async () => {
+    await resetAuthState(ctx.prisma);
+    await dropTestAreas(ctx.prisma);
+    await app.close();
+    restoreEnv();
+  });
+  beforeEach(async () => {
+    await resetAuthState(ctx.prisma);
+    ({ gas, ic } = await seedTestAreas(ctx.prisma));
+    ownerId = (await seedOwner(ctx.prisma))!.id;
+  });
+
+  const login = async (email: string, password: string) => {
+    const b = new Browser(app);
+    await b.login(email, password);
+    return b;
+  };
+  const asOwner = () => login(OWNER_EMAIL, OWNER_PASSWORD);
+  const account = (over: Record<string, unknown> = {}) => ({
+    name: 'Sari SPV',
+    email: 'sari@ptfi.demo',
+    password: 'View12345',
+    must_change_password: false,
+    ...over,
+  });
+
+  it('the Super Admin creates accounts of every role; Admin and Viewer need an area, a Super Admin needs none', async () => {
+    const b = await asOwner();
+    const admin = (await b.post('/api/v1/users', account({ role: 'admin', area_ids: [gas, ic] })).expect(201)).body.data;
+    expect(admin).toMatchObject({ role: 'admin', is_active: true });
+    expect(admin.areas.map((a: { id: number }) => a.id).sort()).toEqual([gas, ic].sort());
+    const owner2 = (await b.post('/api/v1/users', account({ email: 'boss2@ptfi.demo', role: 'owner' })).expect(201)).body.data;
+    expect(owner2.role).toBe('owner');
+    expect(owner2.areas).toHaveLength(2); // a Super Admin sees every area
+    expect(await ctx.prisma.user_areas.count({ where: { user_id: BigInt(owner2.id) } })).toBe(0);
+    const viewer = (await b.post('/api/v1/users', account({ email: 'v@ptfi.demo', role: 'viewer', area_ids: [gas] })).expect(201)).body
+      .data;
+    expect(viewer.role).toBe('viewer');
+
+    for (const role of ['admin', 'viewer']) {
+      const none = await b.post('/api/v1/users', account({ email: `${role}@none.demo`, role })).expect(422);
+      expect(none.body.errors.area_ids).toEqual(['Pick at least one area']);
+      await b.post('/api/v1/users', account({ email: `${role}@empty.demo`, role, area_ids: [] })).expect(422);
+    }
+    // the list shows the roles: the Super Admins first, then everybody else by name
+    const list = await b.get('/api/v1/users').expect(200);
+    expect(list.body.data.map((u: { role: string }) => u.role)).toEqual(['owner', 'owner', 'admin', 'viewer']);
+  });
+
+  it('GET /me returns role "admin", the assigned areas and the Admin permission set (no user.*, no settings writes)', async () => {
+    await createUserWithPassword(ctx.prisma, { email: 'spv@ptfi.demo', name: 'SPV', password: 'View12345', role: 'admin', areaIds: [gas] });
+    const b = await login('spv@ptfi.demo', 'View12345');
+    const me = (await b.get('/api/v1/me').expect(200)).body.data;
+    expect(me).toMatchObject({ role: 'admin', email: 'spv@ptfi.demo' });
+    expect(me.areas.map((a: { id: number }) => a.id)).toEqual([gas]);
+    expect(me.permissions).toEqual([...ADMIN_PERMISSIONS].sort());
+    expect(me.permissions).toEqual(expect.arrayContaining(['master.create', 'incident.update', 'techdoc.manage']));
+    expect(me.permissions.filter((p: string) => p.startsWith('user.'))).toEqual([]);
+    expect(me.permissions).not.toContain('settings.update');
+  });
+
+  it('an Admin cannot reach any user route or change their own profile (403, nothing changes)', async () => {
+    const other = (await seedViewer(ctx.prisma, { areaIds: [gas] }))!;
+    await createUserWithPassword(ctx.prisma, { email: 'spv@ptfi.demo', name: 'SPV', password: 'View12345', role: 'admin', areaIds: [gas] });
+    const b = await login('spv@ptfi.demo', 'View12345');
+    const denied = { message: 'This action is unauthorized.' };
+    const body = { name: 'X', email: 'x@x.demo', area_ids: [gas], role: 'owner' };
+    for (const res of [
+      await b.get('/api/v1/users').expect(403),
+      await b.post('/api/v1/users', account({ email: 'new@ptfi.demo', role: 'owner' })).expect(403),
+      await b.put(`/api/v1/users/${other.id}`, body).expect(403),
+      await b.delete(`/api/v1/users/${other.id}`).expect(403),
+      await b.post(`/api/v1/users/${other.id}/reset-password`, { password: 'Fresh2026' }).expect(403),
+      await b.put('/api/v1/me', { name: 'Boss', email: 'spv@ptfi.demo' }).expect(403),
+    ]) {
+      expect(res.body).toEqual(denied);
+    }
+    expect(await ctx.prisma.auth_user.count()).toBe(3);
+    expect((await ctx.prisma.auth_user.findFirstOrThrow({ where: { email: 'spv@ptfi.demo' } })).role).toBe('admin');
+  });
+
+  it('changing the role or the areas of an account ends its sessions; a plain rename does not', async () => {
+    const b = await asOwner();
+    const spv = (await b.post('/api/v1/users', account({ role: 'admin', area_ids: [gas] })).expect(201)).body.data;
+    const session = await login('sari@ptfi.demo', 'View12345');
+    await session.get('/api/v1/me').expect(200);
+
+    await b.put(`/api/v1/users/${spv.id}`, { name: 'Sari Renamed', email: 'sari@ptfi.demo', area_ids: [gas] }).expect(200);
+    await session.get('/api/v1/me').expect(200);
+
+    await b.put(`/api/v1/users/${spv.id}`, { name: 'Sari', email: 'sari@ptfi.demo', area_ids: [gas, ic] }).expect(200);
+    await session.get('/api/v1/me').expect(401);
+
+    const again = await login('sari@ptfi.demo', 'View12345');
+    const demoted = await b
+      .put(`/api/v1/users/${spv.id}`, { name: 'Sari', email: 'sari@ptfi.demo', role: 'viewer', area_ids: [gas] })
+      .expect(200);
+    expect(demoted.body.data.role).toBe('viewer');
+    await again.get('/api/v1/me').expect(401);
+    expect((await ctx.prisma.auth_user.findUniqueOrThrow({ where: { id: spv.id } })).role).toBe('viewer');
+  });
+
+  it('a Super Admin can deactivate, demote and delete another Super Admin (several are allowed)', async () => {
+    const b = await asOwner();
+    const second = (await b.post('/api/v1/users', account({ email: 'boss2@ptfi.demo', role: 'owner' })).expect(201)).body.data;
+    const third = (await b.post('/api/v1/users', account({ email: 'boss3@ptfi.demo', role: 'owner' })).expect(201)).body.data;
+    const boss2 = await login('boss2@ptfi.demo', 'View12345');
+    await b.put(`/api/v1/users/${second.id}`, { name: 'Boss', email: 'boss2@ptfi.demo', is_active: false }).expect(200);
+    await boss2.get('/api/v1/me').expect(401);
+    await b.put(`/api/v1/users/${third.id}`, { name: 'Boss3', email: 'boss3@ptfi.demo', role: 'admin', area_ids: [gas] }).expect(200);
+    await b.delete(`/api/v1/users/${second.id}`).expect(204);
+    expect(await ctx.prisma.auth_user.count({ where: { role: 'owner', isActive: true, deletedAt: null } })).toBe(1);
+  });
+
+  it('the last-Super-Admin guard is checked inside the transaction (two Super Admins demoting each other cannot leave none)', async () => {
+    const b = await asOwner();
+    const second = (await b.post('/api/v1/users', account({ email: 'boss2@ptfi.demo', role: 'owner' })).expect(201)).body.data;
+    const boss2 = await login('boss2@ptfi.demo', 'View12345');
+    const results = await Promise.all([
+      b.put(`/api/v1/users/${second.id}`, { name: 'Boss', email: 'boss2@ptfi.demo', role: 'viewer', area_ids: [gas] }),
+      boss2.put(`/api/v1/users/${ownerId}`, { name: 'Test Owner', email: OWNER_EMAIL, role: 'viewer', area_ids: [gas] }),
+    ]);
+    // whatever order the two requests took (a demoted actor may also be signed out, 401 / 403), at most one demotion succeeds
+    expect(results.filter((r) => r.status === 200).length).toBeLessThanOrEqual(1);
+    expect(await ctx.prisma.auth_user.count({ where: { role: 'owner', isActive: true, deletedAt: null } })).toBeGreaterThanOrEqual(1);
+  });
+
+  it('an Admin account can be deactivated, reset and deleted by the Super Admin like a Viewer', async () => {
+    const b = await asOwner();
+    const spv = (await b.post('/api/v1/users', account({ role: 'admin', area_ids: [gas] })).expect(201)).body.data;
+    const session = await login('sari@ptfi.demo', 'View12345');
+    await b.put(`/api/v1/users/${spv.id}`, { name: 'Sari', email: 'sari@ptfi.demo', area_ids: [gas], is_active: false }).expect(200);
+    await session.get('/api/v1/me').expect(401);
+    await b.post(`/api/v1/users/${spv.id}/reset-password`, { password: 'Fresh2026' }).expect(200);
+    await b.delete(`/api/v1/users/${spv.id}`).expect(204);
+    await b.get(`/api/v1/users?filter[search]=sari`).expect((r) => expect(r.body.meta.total).toBe(0));
   });
 });
 
