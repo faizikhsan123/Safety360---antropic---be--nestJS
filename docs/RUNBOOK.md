@@ -181,7 +181,16 @@ Nest does not write `model_has_roles`.
    the account as `viewer`. Before any
    rollback, decide per Admin: set `auth_user.role = 'viewer'` (read only, safe) or `'owner'` (full access), then generate the rows
    above; do not generate `model_has_roles` for `admin` and do not leave the `admin` role row in `roles` when Laravel takes over
-   (`DELETE FROM roles WHERE name = 'admin' AND guard_name = 'web';` after the users were remapped).
+   (`DELETE FROM role_has_permissions WHERE role_id IN (SELECT id FROM roles WHERE name = 'admin' AND guard_name = 'web');` and then
+   `DELETE FROM roles WHERE name = 'admin' AND guard_name = 'web';`, both after the users were remapped; in one transaction).
+   **Verify with SELECTs before Laravel starts** (an Admin left behind would hold up to 47 permissions in Laravel with none of the
+   Super Admin only gates, a risk of too wide permissions):
+   - `SELECT count(*) FROM auth_user WHERE role NOT IN ('owner', 'viewer') AND "deletedAt" IS NULL;` must be 0 (no `admin`, no custom role left).
+   - `SELECT id, email, role FROM auth_user WHERE role = 'owner' AND "deletedAt" IS NULL;` must list only the accounts you decided to keep as full access.
+   - `SELECT count(*) FROM roles WHERE name = 'admin';` must be 0.
+   - `SELECT count(*) FROM role_has_permissions rp LEFT JOIN roles r ON r.id = rp.role_id WHERE r.id IS NULL;` must be 0 (no orphan rows).
+   - `SELECT r.name, count(*) FROM model_has_roles m JOIN roles r ON r.id = m.role_id GROUP BY r.name;` must show only `owner` and `viewer`.
+   If any check fails, do not start Laravel.
 7. Clear Laravel-only leftovers that Nest does not read: PHP sessions, Sanctum tokens, `cache` rows that are not prefixed `nest:`
    are ignored by Nest and may stay.
 8. Start Nest with the production environment (section 1). Check `GET /health` returns `{"status":"ok"}`, then run `npm run db:check-indexes`.
