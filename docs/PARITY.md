@@ -651,3 +651,71 @@ product decision on what viewers may see of deleted masters. Laravel's behaviour
 
 Not verified in M11b: the Docker build and run, Caddy/Cloudflare settings, the seccomp profile, backup/restore commands, collation across
 clusters, a Laravel vs Nest load comparison (k6 not installed; `scripts/k6/` is written but never ran), the cut-over itself (a human step).
+
+## Roles M12: Super Admin, Admin, Viewer
+
+Not a Laravel port: a product change asked for after the M0-M11 migration (Faiz, final decisions). Laravel stays the oracle for everything that
+already existed; the golden diff of M11a is unchanged for owner and viewer.
+
+### Decisions
+
+| Topic            | Decision                                                                                                                                                                                      |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Roles            | `owner` (display: Super Admin, the stored name never changes), `admin` (SPV, new), `viewer` (as before). `GET /me` and the users resources return `role` as `owner`, `admin` or `viewer`.   |
+| Super Admin      | Every area, all 55 permissions. **Several** may exist. Only role that manages accounts (create, edit, deactivate, delete, reset password for Super Admin, Admin, Viewer; set the areas).       |
+| Admin            | 47 permissions: all module actions and `techdoc.view/manage`, no `user.*`, no `settings.create/update/delete`. Writes work data only in the areas assigned in `user_areas` (one or more).    |
+| Master data      | An Admin writes only master data that belongs to an area: `contracts`, `workers`, `equipment`. Shared masters (areas, positions, plant areas, instrument types, activity categories, incident types, PPE categories / items / check types + criteria, trainings, tool catalog, tool templates, tool and shared-equipment categories, the position x training matrix) are Super Admin only. |
+| Tech Docs        | An Admin manages folders and files in the root of the assigned areas (already how a non-owner with `techdoc.manage` behaved).                                                                |
+| Viewer           | Unchanged.                                                                                                                                                                                    |
+| Accounts         | Admin and Viewer need at least one area; a Super Admin needs none (and keeps no `user_areas` rows). Not yourself: no role change, no deactivation, no delete (422 with a message), other self edits and own password reset on `/users` are 403 (use My account). The last active Super Admin cannot be demoted, deactivated or deleted (422); the check locks all active Super Admin rows, so two Super Admins demoting each other cannot leave none. A changed role, changed areas or a deactivation ends that user's sessions (the role itself is read fresh on every request anyway). |
+
+**[ASUMSI]** (my defaults, not asked): destructive and recovery actions stay Super Admin only even inside an Admin's own area: restore, force delete,
+reopen of a completed / submitted record (PPE inspection, tool inspection, shared-equipment submission), `filter[trashed]` and every view of a
+soft-deleted record (an Admin sees exactly what a Viewer sees; `MasterService.show` still lets a Viewer / Admin open a deleted master by id, the open decision LOW-4 above, unchanged), and
+everything that was already gated for the owner only (`PUT /me`, the password-reset e-mail flow: an Admin, like a Viewer, has no reset flow; a Super Admin resets their password).
+Soft delete (`DELETE`) of work data in the own area IS allowed for an Admin. `PUT /settings` (app-wide hours / TBM repeat days) is Super Admin only; an Admin can read it.
+**[ASUMSI]** a Super Admin may reset the password of another Super Admin.
+
+### What had to change in code (everything else was already area safe)
+
+Every non-owner is resolved through `AreaAccessService` (assigned areas only), and the M2-M10 services were written with `scopedWhere` / `authorize` /
+`findVisibleOrFail` on the write paths too (ported from Laravel, where a Viewer's area is the same concept), so an Admin inherits that. The audit of all write routes
+found these gaps, all fixed:
+
+| Finding                                                                                                                                                              | Fix                                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `MasterService.create/update` never checked the body `area_id` (only the owner wrote before): an Admin could create a worker / contract / equipment in any area or move one.   | `assertAreaInScope`: 422 `area_id` unless the area is one of the Admin's. The record a validation rule compares with is now read through the scope too (no hint about another area's row). |
+| Shared masters rode on the `master.*` permissions that an Admin needs for workers.                                                                                    | `@OwnerOnly()` gate on every write of a shared master (route table) plus `MasterService.assertMayWrite` (also covers the tools catalog that reuses the engine). |
+| `restore` / `force` / `reopen` used the plain `*.delete` / `*.update` permission names.                                                                              | `@OwnerOnly()` on all 40 such routes; `MasterService.restore/forceDestroy` re-check.                       |
+| Attachments of `trainings` (shared master, no area) would be writable with `master.update`.                                                                          | `Attachable.superAdminWriteOnly` (403 on write).                                                            |
+| `PUT /training-requirements/position` (the matrix is shared by every area), `PUT /ppe-check-types/:id/criteria`, tool templates, categories.                         | `@OwnerOnly()`.                                                                                             |
+| `auth_user.role` mapping in `roleNameOf` collapsed everything but `owner` to `viewer`.                                                                               | `admin` is its own value (the account without a role still shows as `viewer`).                              |
+
+### Case-to-test mapping
+
+| Rule                                                                                                                                           | Test                                                                                           |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Admin permission set, `admin` role rows, no owner bypass                                                                                       | `permissions.e2e-spec.ts` (catalogue and spatie tables)                                        |
+| Every Admin-writable write route: works in the own area, refused (403 / 404 / 422) in another area, hash of every business table unchanged; body `area_id` move refused | `admin-matrix.e2e-spec.ts` (one test per route, route list read from the controllers)          |
+| A new write route that is neither in the matrix nor Super Admin only fails the build                                                          | `admin-matrix.e2e-spec.ts` (route coverage)                                                    |
+| Every Super Admin only / no-permission route answers an Admin 403 before validation and before the 404                                         | `admin-matrix.e2e-spec.ts`                                                                     |
+| Cross-area references inside an own-area write (worker, equipment, inspection link, area) are refused                                          | `admin-matrix.e2e-spec.ts` (references to another area)                                        |
+| Viewer stays 403 on every write                                                                                                                | `admin-matrix.e2e-spec.ts` + `permissions.e2e-spec.ts` (189 write routes, unchanged)          |
+| Create / edit accounts of every role, area rules, `filter[role]`, `/me` of an Admin, Admin cannot use `/users`, sessions end, self rules, several Super Admins, concurrent demotion | `users.e2e-spec.ts` ("Roles: Super Admin, Admin, Viewer (M12)")                                |
+| Architecture: no table with an `area_id` touched without the area helpers                                                                      | `test/architecture/area-scope.spec.ts` (each `@area-scope-exempt` re-read for an Admin below)  |
+
+### `@area-scope-exempt` re-read for an Admin
+
+The exemptions say either "the row came through the scope just above", "row lock only, re-read through the scope on the next line", "the caller passes ids it already
+scoped" or "global master". None assumed "the writer is the owner": the writes were already scoped by user. Re-checked and unchanged: incidents, checklist templates, work
+inspections, PPE (inspection, issues, observations, receipts, card), shared equipment, TBM, social-hr, tech activities, tools, training. Three places check `role === owner`
+and read correctly for an Admin (it falls to the scoped branch): `inspections.module.ts` (attachable visibility), `training-scope.ts`, `safety-statistics.service.ts`.
+
+### M12 deviations and open items
+
+- **Rollback to Laravel does not know `admin`** (`docs/RUNBOOK.md` 6.2 step 6 and section 7): map Admins to `viewer` or `owner` first and drop the `admin` role row.
+- `auth_user.role` has no database CHECK (an earlier draft had one; it broke the Tech Docs tests that give an account a role of its own). The three values are enforced by the Users API.
+- The dashboard cache key already holds the owner flag, the user's sorted area ids and the permission flags, so an Admin never shares an entry with another role or area.
+- An Admin's `GET /users`-like surfaces (activity-log of `auth_user`) need `user.view`, which an Admin lacks.
+- A uid / number / tag that is globally unique (workers, contracts, equipment) answers "Already exists" to an Admin even when the other record is in an area they cannot see (Laravel behaves the same for a Viewer-visible uid: the unique rule is global).
+- Not tested: the Admin flows through a browser (the React app has not been changed in this repo), Octane-style load, and a manual review of every service for a path the matrix does not reach (the matrix sends one valid body per route; invalid bodies, stale versions and idempotency replays of another user are covered by the older per-module tests, not re-run as an Admin).

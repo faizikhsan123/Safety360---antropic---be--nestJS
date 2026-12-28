@@ -159,10 +159,12 @@ Nest does not write `model_has_roles`.
 
 1. Stop Laravel writes (maintenance mode or stop the PHP workers/scheduler). Confirm no queue or scheduler still runs.
 2. Final incremental dump/restore of the Laravel data into `safety360_nest` (or re-run 6.1.2 from a fresh dump), and re-sync `STORAGE_ROOT`.
-3. Apply the Nest-owned SQL in order: `npx ts-node scripts/apply-nest-sql.ts` (files `001`..`005`; all idempotent). It creates
+3. Apply the Nest-owned SQL in order: `npx ts-node scripts/apply-nest-sql.ts` (files `001`..`006`; all idempotent). It creates
    `auth_*`, `nest_rate_limits`, `nest_idempotency_keys`, adds the `auth_user` columns and drops the `users` foreign keys.
 4. Users: copy `users` into `auth_user` + `auth_account` **with the same `id` values** and the `$2y$` bcrypt hashes, mapping the
-   role (`owner` / `viewer`), `is_active`, `must_change_password`, `last_login_at`, `deleted_at` to `deletedAt`, `password_changed_at`
+   role (`model_has_roles` -> `auth_user.role`; three values since M12: `owner` = Super Admin, `admin` = SPV, `viewer`; Laravel only
+   has `owner` and `viewer`, so a plain copy yields no admin: create Admins in Nest afterwards from the Users screen, and keep the
+   internal name `owner`, never `super_admin`), `is_active`, `must_change_password`, `last_login_at`, `deleted_at` to `deletedAt`, `password_changed_at`
    to `passwordChangedAt`. Then set the id sequence: `SELECT setval(pg_get_serial_sequence('auth_user','id'), (SELECT max(id) FROM auth_user));`.
    `scripts/golden/setup-db.ts` contains a working version of this copy for the throwaway golden database; reuse its mapping, do
    not point it at production as is (it refuses names other than the golden ones on purpose).
@@ -173,7 +175,13 @@ Nest does not write `model_has_roles`.
 6. `model_has_roles`: needed **only for rollback to Laravel** (spatie reads it). Nest keeps the role in `auth_user.role`. If you want
    Laravel to be able to take over again after Nest has created users, generate the rows from `auth_user.role` before any rollback:
    `INSERT INTO model_has_roles (role_id, model_type, model_id) SELECT r.id, 'App\Models\User', u.id FROM auth_user u JOIN roles r ON r.name = u.role ON CONFLICT DO NOTHING;`
-   (check the exact `model_type` string in your data first).
+   (check the exact `model_type` string in your data first). **Laravel does not know the `admin` role.** Nest writes an `admin`
+   row into `roles` and its permissions into `role_has_permissions` (shared spatie tables), so an account with that role would hold
+   those permissions in Laravel, which has no Super Admin only gates (restore, force delete, shared master data, reopen) and shows
+   the account as `viewer`. Before any
+   rollback, decide per Admin: set `auth_user.role = 'viewer'` (read only, safe) or `'owner'` (full access), then generate the rows
+   above; do not generate `model_has_roles` for `admin` and do not leave the `admin` role row in `roles` when Laravel takes over
+   (`DELETE FROM roles WHERE name = 'admin' AND guard_name = 'web';` after the users were remapped).
 7. Clear Laravel-only leftovers that Nest does not read: PHP sessions, Sanctum tokens, `cache` rows that are not prefixed `nest:`
    are ignored by Nest and may stay.
 8. Start Nest with the production environment (section 1). Check `GET /health` returns `{"status":"ok"}`, then run `npm run db:check-indexes`.
@@ -198,6 +206,9 @@ Decide the rollback point before the window (for example "any failure of the smo
   carry them back by hand (the Nest database keeps the same table layout as Laravel for every business table, so a table-by-table
   copy of rows newer than T is possible; this is manual and was not rehearsed). Generate `model_has_roles` (6.2 step 6) first, and
   copy any user created in Nest back into `users`.
+- **Roles on rollback (M12):** Laravel only knows `owner` and `viewer`. Accounts with the Nest-only `admin` role (SPV) must be mapped to
+  `viewer` or `owner` first (see 6.2 step 6); an Admin's area assignments in `user_areas` stay valid for a viewer. Not rehearsed: how
+  Laravel behaves with more than one `owner` account (its code was written for a single main account).
 - Always keep the pre-cut-over backups until the decision to retire Laravel is final.
 
 ## 8. Monitoring and health

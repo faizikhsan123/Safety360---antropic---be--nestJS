@@ -50,7 +50,8 @@ The tests use a second throwaway database `safety360_nest_test` created the same
 cp .env.example .env            # fill DATABASE_URL + BETTER_AUTH_SECRET
 cp .env.example .env.test       # same, with DATABASE_URL pointing at safety360_nest_test (name must end in _nest_test)
 npm install                     # also runs `prisma generate` (postinstall)
-npm run db:seed                 # one owner; random password printed ONCE (re-run with -- --reset-password for a new one)
+npm run db:seed                 # one Super Admin (role "owner"); random password printed ONCE (re-run with -- --reset-password for a new one)
+# local demo accounts: npm run db:seed -- --email=admin.gas@x.test --role=admin --areas=GAS   (role owner|admin|viewer; --areas needs area codes)
 ```
 
 ### Partial unique indexes (Laravel has 19 `WHERE deleted_at IS NULL` style indexes)
@@ -127,7 +128,7 @@ npm run build           # nest build -> dist/
 npm run lint            # eslint (type-aware) incl. prettier
 npm run typecheck       # tsc --noEmit
 npm test                # jest (unit + e2e) against safety360_nest_test, runs in band
-npm run db:seed         # dev owner
+npm run db:seed         # dev Super Admin; add --role=admin|viewer --areas=GAS,IC for a local Admin / Viewer
 npm run db:check-indexes
 npm run db:apply-nest-sql  # applies prisma/sql/nest-owned/*.sql to the DB in .env (add `-- --test` for .env.test); idempotent
 docker compose up --build   # API + Postgres (see docker-compose.yml; needs POSTGRES_PASSWORD, BETTER_AUTH_SECRET)
@@ -151,7 +152,7 @@ needs Node >= 24.9). Docs: `http://localhost:8003/docs/api` (JSON at `/docs/api.
   `techdoc.view`, `techdoc.manage` = 55; owner holds all 55 through its role, viewer every `*.view` except `user.view`). At boot
   `PermissionsService` syncs the spatie tables (`roles`, `permissions`, `role_has_permissions`, guard `web`), which are the source
   of truth for role -> permissions (60 s in-process cache). There is no owner bypass: an unknown permission is denied for everyone.
-  Routes declare `@RequirePermission('x.y')` or `@RequireGate('update-profile')`; a test lists every registered route and fails when
+  Routes declare `@RequirePermission('x.y')` or `@RequireGate('update-profile')`; M12 adds `@OwnerOnly()` (gate `owner-only`, see "Roles (M12)" below); a test lists every registered route and fails when
   a non-public route declares neither (except the allow-listed own-account routes). The user -> role link is `auth_user.role`
   (`model_has_roles` is not written; the cut-over script must generate it).
 - **Area scoping**: `AreaAccessService` (`areaIds`, `canAccess`, `authorize` -> 403, `visibleTo(user)` -> Prisma `where` fragment,
@@ -207,6 +208,26 @@ forceDelete`, which set created_by / updated_by from the request context (AsyncL
   tokens longer than 128 characters.
 - **Pagination links** are built from `BETTER_AUTH_URL`, not from the `Host` header.
 - **Security headers**: helmet (strict CSP for the API, relaxed only under `/docs/api`); CORS closed except `FRONTEND_ORIGIN`.
+
+### Roles (M12): Super Admin, Admin, Viewer
+- **Three roles**, stored in `auth_user.role` (free text on purpose: it names a spatie role; the Users API accepts only these three; `006_admin_role.sql` creates the `admin` role row): `owner` = **Super Admin**
+  (the internal name never changes; only the label does; several allowed), `admin` = SPV, `viewer` = read only. `GET /api/v1/me` and
+  the users endpoints return `role` as `"owner" | "admin" | "viewer"`.
+- **Super Admin**: every area, all 55 permissions, the only role that manages accounts and that may restore, force delete, reopen
+  and write shared master data / settings. **Admin**: 47 permissions (everything except `user.*` and the `settings.*` writes); writes
+  work data **only in the areas assigned in `user_areas`** (one or more). **Viewer**: unchanged (`*.view`, own areas).
+- **Admin scoping needs no special code**: `AreaAccessService` already treats every non-owner as "assigned areas only", so reads,
+  lookups (`findVisibleOrFail` -> 404), body `area_id` checks (`authorize` -> 403) and the architecture test apply to an Admin exactly as to a Viewer.
+  What M12 adds: (1) `@OwnerOnly()` on every restore, force delete, reopen route, on shared masters (all master slugs except
+  `contracts`, `workers`, `equipment`; tools catalog, tool templates, shared-equipment / tool categories, PPE criteria, the position x training matrix) and
+  a second check inside `MasterService`; (2) `MasterService.create/update` validate the body `area_id` against the Admin's areas (422) and look the
+  existing record up through the area scope; (3) attachments on a shared master (`trainings`) are Super Admin only.
+  `test/admin-matrix.e2e-spec.ts` sends every Admin-writable route against the Admin's own area (works) and another area (refused, and a hash of every table is unchanged) and
+  fails when a new write route is neither in the matrix nor Super Admin only.
+- **Accounts** (`/api/v1/users`, `user.manage` = Super Admin only): `role` (`owner|admin|viewer`, default `viewer`) and `area_ids` (min 1 for admin / viewer, ignored for owner)
+  on create / update; You cannot change your own role (422 `role`), deactivate yourself (422 `is_active`), delete yourself (422 `user`);
+  other edits of your own account answer 403 (use My account). The last active Super Admin cannot be demoted, deactivated or deleted (422, serialised with row locks).
+  A changed role, changed areas or a deactivation ends that user's sessions.
 
 ### Technical activity (M4)
 
