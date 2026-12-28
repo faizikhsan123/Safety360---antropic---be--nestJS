@@ -700,8 +700,14 @@ describe('Attachments (M3)', () => {
     const service = app.get(AttachmentsService);
     const admin = { id: 999, role: 'admin' } as never;
     await expect(service.parent(admin, 'ghost', 1, true)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.parent(admin, 'ghost', 1, false)).rejects.not.toBeInstanceOf(ForbiddenException);
-    await expect(service.parent({ id: 1, role: 'owner' }, 'ghost', 1, true)).rejects.not.toBeInstanceOf(ForbiddenException);
+    // reads and the Super Admin are not affected (whatever the lookup answers: found or 404, never 403)
+    const outcome = (pending: Promise<unknown>) =>
+      pending.then(
+        () => 'ok',
+        (error: unknown) => error,
+      );
+    expect(await outcome(service.parent(admin, 'ghost', 1, false))).not.toBeInstanceOf(ForbiddenException);
+    expect(await outcome(service.parent({ id: 1, role: 'owner' }, 'ghost', 1, true))).not.toBeInstanceOf(ForbiddenException);
   });
 
   it('StorageService: put / stream / exists / delete round trip stays inside the root', async () => {
