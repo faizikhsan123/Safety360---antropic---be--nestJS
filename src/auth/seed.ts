@@ -5,10 +5,10 @@ export interface SeedUserInput {
   email: string;
   name: string;
   password: string;
-  role?: 'owner' | 'viewer';
+  role?: 'owner' | 'admin' | 'viewer';
   isActive?: boolean;
   mustChangePassword?: boolean;
-  /** user_areas rows (viewers). */
+  /** user_areas rows (admins and viewers; a Super Admin sees every area). */
   areaIds?: number[];
 }
 

@@ -8,7 +8,7 @@ const CACHE_TTL_MS = 60_000;
  * RBAC over the spatie tables (roles, permissions, role_has_permissions): the database rows are the source of truth,
  * exactly like Laravel, and the role of a user is auth_user.role (what Laravel keeps in model_has_roles).
  *
- * - There is NO owner bypass: like Laravel (no Gate::before) the owner simply holds all 55 permissions through its role.
+ * - There is NO owner bypass: like Laravel (no Gate::before) the owner simply holds all 55 permissions through its role (M12: the admin role holds 47).
  *   An unknown permission name is denied for everybody, including the owner.
  * - A user whose role has no rows gets no permissions (fail closed).
  * - Boot runs RolesAndPermissionsSeeder's sync (idempotent), so the rows can never drift from permissions.ts.
@@ -27,7 +27,7 @@ export class PermissionsService implements OnApplicationBootstrap {
     await this.sync();
   }
 
-  /** Port of RolesAndPermissionsSeeder: findOrCreate the 55 permissions and 2 roles, then sync each role's permissions. */
+  /** Port of RolesAndPermissionsSeeder: findOrCreate the 55 permissions and the 3 roles (owner, admin, viewer), then sync each role's permissions. */
   async sync(): Promise<void> {
     const now = new Date();
     const names = [...new Set(Object.values(ROLE_DEFINITIONS).flat())];

@@ -10,6 +10,8 @@ import type { AuthedRequest, SessionUser } from './session.guard';
 const GATES: Record<GateName, (user: SessionUser, deps: GateDeps) => boolean | Promise<boolean>> = {
   // Only the main account may change its own name / email.
   'update-profile': (user) => user.role === ROLE_OWNER,
+  // M12: Super Admin only (restore / force delete / reopen / global master data); an Admin holds the permission names but not this.
+  'owner-only': (user) => user.role === ROLE_OWNER,
   // Attachment writes: the `.update` permission of at least one attachable module (the parent's own permission is checked per request).
   'manage-attachments': async (user, { permissions, registry }) => {
     for (const module of registry.modules()) if (await permissions.can(user.role, `${module}.update`)) return true;
