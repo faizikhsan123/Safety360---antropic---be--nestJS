@@ -713,6 +713,19 @@ and read correctly for an Admin (it falls to the scoped branch): `inspections.mo
 
 ### M12 deviations and open items
 
+- **`filter[trashed]` is Super Admin only everywhere (review fix).** Master lists (this includes the tools catalog), technical activities, training records, the PPE and
+  tool ledgers (receipts) now ignore `filter[trashed]=only|with` for anyone but the Super Admin, like incidents, inspections, PPE observations, TBM, shared equipment and
+  the tool / shared-equipment categories already did. This applies to the **Viewer too**, which is a small deviation from Laravel (there a Viewer could pass the filter on
+  those lists; the golden diff only covers the owner and a viewer without the filter, so it is unchanged). `MasterService.show` by id is untouched (LOW-4 stays an open decision).
+- **Account management history (review fix).** Create, edit (name, email, role, areas, active: before -> after), password reset (the fact and the flag only, never a password
+  or hash), deactivate (an edit of the active flag) and delete of an account write an `activity_log` row (subject `users`, causer = the acting Super Admin) in the same
+  transaction as the change. Only a Super Admin can read it (`user.manage`). `PUT /users/:id` without a `role` no longer writes the role column (a custom role is kept).
+- **Attachments fail closed.** A parent registered without `areaScoped` / `visibleWhere` can be written by the Super Admin only; a registry test lists every parent.
+- **Better Auth plugin rights.** The `admin` role has no Better Auth admin-plugin rights and `adminRoles` stays `['owner']` (its HTTP handler is not mounted; a test pins both).
+- **Not changed, decided to skip:** a database CHECK constraint on `auth_user.role` (the three values are enforced by the Users API; a custom role is kept on purpose, see the
+  Tech Docs tests); the global `numbering` cache (no change: it holds counters, not data of one area); `PUT /me` for an Admin (403 today, like a Viewer). The last one is an
+  **open product decision**: should an Admin be allowed to change their own name / email? Today only a Super Admin can (`PUT /me`); an Admin can change their own
+  password (`PUT /me/password`, any account).
 - **Rollback to Laravel does not know `admin`** (`docs/RUNBOOK.md` 6.2 step 6 and section 7): map Admins to `viewer` or `owner` first and drop the `admin` role row.
 - `auth_user.role` has no database CHECK (an earlier draft had one; it broke the Tech Docs tests that give an account a role of its own). The three values are enforced by the Users API.
 - The dashboard cache key already holds the owner flag, the user's sorted area ids and the permission flags, so an Admin never shares an entry with another role or area.
