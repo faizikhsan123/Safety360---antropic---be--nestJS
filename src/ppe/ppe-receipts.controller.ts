@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Req } from '
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { OwnerOnly, RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
 import { Idempotent } from '../common/idempotency/idempotent.interceptor';
@@ -51,6 +51,7 @@ export class PpeReceiptsController {
   }
 
   @Post(':id/restore')
+  @OwnerOnly()
   @HttpCode(200)
   @RequirePermission('ppe.delete')
   async restore(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<{ data: Json }> {
@@ -59,6 +60,7 @@ export class PpeReceiptsController {
 
   /** Permanently delete an already soft-deleted receipt. Body: `{reason}`. 409 when not deleted yet. */
   @Delete(':id/force')
+  @OwnerOnly()
   @HttpCode(204)
   @RequirePermission('ppe.delete')
   async forceDestroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {

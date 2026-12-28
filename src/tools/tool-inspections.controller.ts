@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query, Req }
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { OwnerOnly, RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
 import { Limiter } from '../common/http/limiters';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
@@ -101,6 +101,7 @@ export class ToolInspectionsController {
 
   /** Reopen. Body: `{reason}` (5 to 500 chars). */
   @Post(':id/reopen')
+  @OwnerOnly()
   @HttpCode(200)
   @Limiter('create')
   @RequirePermission('tools.update')

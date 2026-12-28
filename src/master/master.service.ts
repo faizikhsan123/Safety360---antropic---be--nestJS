@@ -1,4 +1,4 @@
-import { HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AttachableRegistry } from '../attachments/attachable.registry';
 import { AttachmentsService } from '../attachments/attachments.service';
 import { AreaAccessService, type AreaUser } from '../areas/area-access.service';
@@ -6,7 +6,9 @@ import { ClockService } from '../common/clock/clock.service';
 import { toBigIntId } from '../common/http/numeric-id.pipe';
 import { paginate, type Paginated } from '../common/pagination/paginator';
 import { parseListQuery, type ParsedListQuery } from '../common/query/list-query';
+import { ROLE_OWNER } from '../auth/permissions';
 import { validate } from '../common/validation/rules';
+import { validationException } from '../common/validation/validation-factory';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { WITH_TRASHED, ONLY_TRASHED } from '../prisma/extensions/model-extension';
@@ -175,13 +177,32 @@ export class MasterService {
 
   // ---------- read / write ----------
 
+  /**
+   * M12: shared master data (a slug whose rows have no `area_id`) is written by the Super Admin only. The route already carries
+   * the `owner-only` gate; this is the second line for engines that reuse MasterService with their own definition (tools).
+   */
+  private assertMayWrite(def: MasterDef, user: AreaUser): void {
+    if (!def.areaScoped && user.role !== ROLE_OWNER) throw new ForbiddenException();
+  }
+
+  /** M12: an Admin may only put a record into one of the areas assigned to the account (422 on `area_id`, never a silent move). */
+  private async assertAreaInScope(def: MasterDef, user: AreaUser, input: Record<string, unknown>): Promise<void> {
+    if (!def.areaScoped || user.role === ROLE_OWNER) return;
+    const key = toBigIntId(input.area_id);
+    if (key === null || !(await this.areas.areaIds(user)).includes(key)) {
+      throw validationException({ area_id: ['The selected area id is invalid.'] });
+    }
+  }
+
   async show(def: MasterDef, user: AreaUser, id: number): Promise<Json> {
     return this.one(def, await this.findRecord(def, user, id, true));
   }
 
   async create(def: MasterDef, user: AreaUser, body: unknown): Promise<Json> {
+    this.assertMayWrite(def, user);
     const request = await def.request(body, { id: null, existing: null });
     await validate(request.input, request.spec, request.messages);
+    await this.assertAreaInScope(def, user, request.input);
     const data = pickFields(def.fields, request.input);
     const created = await this.prisma.db.$transaction(async (tx) => {
       const tables = this.tables(tx);
@@ -192,11 +213,16 @@ export class MasterService {
   }
 
   async update(def: MasterDef, user: AreaUser, id: number, body: unknown): Promise<Json> {
+    this.assertMayWrite(def, user);
+    // the record a validation rule compares with is looked up through the area scope: an Admin gets no hint about another area's row
     const existing = await this.tables(this.prisma.db)
       .table(def.model)
-      .findFirst({ where: { id: BigInt(id) } });
+      .findFirst({
+        where: def.areaScoped ? { ...(await this.areas.scopedWhere(user, { id: BigInt(id) })) } : { id: BigInt(id) },
+      });
     const request = await def.request(body, { id, existing });
     await validate(request.input, request.spec, request.messages);
+    await this.assertAreaInScope(def, user, request.input);
     const data = pickFields(def.fields, request.input);
     // Laravel: the FormRequest answers first (422), then the record is looked up through the scoped query (404)
     await this.findRecord(def, user, id);
@@ -213,11 +239,13 @@ export class MasterService {
 
   /** Soft delete; a deleted record cannot be deleted again (404). */
   async destroy(def: MasterDef, user: AreaUser, id: number): Promise<void> {
+    this.assertMayWrite(def, user);
     await this.findRecord(def, user, id);
     await this.prisma.db.$transaction((tx) => this.tables(tx).table(def.model).trash(id));
   }
 
   async restore(def: MasterDef, user: AreaUser, id: number): Promise<Json> {
+    if (user.role !== ROLE_OWNER) throw new ForbiddenException(); // M12: restore is Super Admin only
     const row = await this.findRecord(def, user, id, true);
     if (row.deleted_at !== null) {
       await def.beforeRestore?.(row);
@@ -231,6 +259,7 @@ export class MasterService {
    * record is not deleted yet or still referenced. The reason is saved (and logged) before the row disappears.
    */
   async forceDestroy(def: MasterDef, user: AreaUser, id: number, body: unknown): Promise<void> {
+    if (user.role !== ROLE_OWNER) throw new ForbiddenException(); // M12: permanent delete is Super Admin only
     const input = body !== null && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
     await validate(input, { reason: ['required', 'string', 'min:5', 'max:1000'] });
     const reason = input.reason as string;

@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req }
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { OwnerOnly, RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
 import { TrainingRequirementsService } from './training-requirements.service';
@@ -27,6 +27,7 @@ export class TrainingRequirementsController {
 
   /** Toggle one matrix cell. Body: `{position_id, training_id, is_required}`. Idempotent. */
   @Put('training-requirements/position')
+  @OwnerOnly() // M12: the position x training matrix is shared by every area
   @RequirePermission('training.update')
   async setPosition(@Body() body: unknown): Promise<{ data: unknown }> {
     return { data: await this.requirements.setPosition(body) };

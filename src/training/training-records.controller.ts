@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Quer
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { OwnerOnly, RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
 import { publicPath } from '../common/http/public-url';
@@ -71,6 +71,7 @@ export class TrainingRecordsController {
 
   /** Restore a soft-deleted record (the replace rule is not applied again). */
   @Post(':id/restore')
+  @OwnerOnly()
   @HttpCode(200)
   @RequirePermission('training.delete')
   async restore(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<{ data: Json }> {
@@ -79,6 +80,7 @@ export class TrainingRecordsController {
 
   /** Permanently delete an already soft-deleted record. Body: `{reason}`. 409 when not soft-deleted yet. */
   @Delete(':id/force')
+  @OwnerOnly()
   @HttpCode(204)
   @RequirePermission('training.delete')
   async forceDestroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {

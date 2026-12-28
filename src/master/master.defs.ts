@@ -39,6 +39,12 @@ export const MASTER_SLUGS = [
   'ppe-items',
 ] as const;
 
+/**
+ * M12: the masters that belong to an area (their rows carry `area_id`): an Admin manages these inside the assigned areas.
+ * Every other slug is shared master data (areas, positions, categories, trainings, ...): Super Admin only.
+ */
+export const AREA_MASTER_SLUGS: readonly string[] = ['contracts', 'workers', 'equipment'];
+
 type NamedRow = { id: number; name: string } | null;
 
 /** Builds the 13 definitions. Everything slug specific is here; the generic engine (master.service.ts) knows none of it. */

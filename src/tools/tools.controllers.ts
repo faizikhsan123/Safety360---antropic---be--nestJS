@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Quer
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { OwnerOnly, RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
 import { Limiter } from '../common/http/limiters';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
@@ -46,6 +46,7 @@ export class ToolsController {
   }
 
   @Post()
+  @OwnerOnly()
   @HttpCode(201)
   @Limiter('create')
   @RequirePermission('tools.create')
@@ -60,12 +61,14 @@ export class ToolsController {
   }
 
   @Put(':id')
+  @OwnerOnly()
   @RequirePermission('tools.update')
   async update(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<{ data: Json }> {
     return { data: await this.master.update(this.def, userOf(req), id, body) };
   }
 
   @Delete(':id')
+  @OwnerOnly()
   @HttpCode(204)
   @RequirePermission('tools.delete')
   async destroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<void> {
@@ -73,6 +76,7 @@ export class ToolsController {
   }
 
   @Post(':id/restore')
+  @OwnerOnly()
   @HttpCode(200)
   @RequirePermission('tools.delete')
   async restore(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<{ data: Json }> {
@@ -80,6 +84,7 @@ export class ToolsController {
   }
 
   @Delete(':id/force')
+  @OwnerOnly()
   @HttpCode(204)
   @RequirePermission('tools.delete')
   async forceDestroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {
@@ -192,6 +197,7 @@ export class ToolReceiptsController {
   }
 
   @Post(':id/restore')
+  @OwnerOnly()
   @HttpCode(200)
   @RequirePermission('tools.delete')
   async restore(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<{ data: Json }> {
@@ -199,6 +205,7 @@ export class ToolReceiptsController {
   }
 
   @Delete(':id/force')
+  @OwnerOnly()
   @HttpCode(204)
   @RequirePermission('tools.delete')
   async forceDestroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {
@@ -271,6 +278,7 @@ export class ToolTemplatesController {
   }
 
   @Post()
+  @OwnerOnly()
   @HttpCode(201)
   @Limiter('create')
   @RequirePermission('tools.create')
@@ -285,12 +293,14 @@ export class ToolTemplatesController {
   }
 
   @Put(':id')
+  @OwnerOnly()
   @RequirePermission('tools.update')
   async update(@Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<{ data: Json }> {
     return { data: await this.templates.update(id, body) };
   }
 
   @Delete(':id')
+  @OwnerOnly()
   @HttpCode(204)
   @RequirePermission('tools.delete')
   async destroy(@Param('id', NumericIdPipe) id: number): Promise<void> {

@@ -24,6 +24,8 @@ export interface Attachable {
   imagesOnly?: boolean;
   /** The 422 message on `file` when `imagesOnly` refuses a document. */
   imagesOnlyMessage?: string;
+  /** M12: the parent is shared master data without an area: only the Super Admin may add / change / remove its attachments (403). */
+  superAdminWriteOnly?: boolean;
   /** Parent has area_id (AreaScoped): visibility goes through AreaAccessService. */
   areaScoped: boolean;
   /**
@@ -51,7 +53,15 @@ const model = (name: string) => `App\\Models\\${name}`;
 const BUILT_IN: readonly Attachable[] = [
   { alias: 'equipment', morphClass: model('Equipment'), table: 'equipment', module: 'master', folder: 'equipment', areaScoped: true },
   { alias: 'workers', morphClass: model('Worker'), table: 'workers', module: 'master', folder: 'workers', areaScoped: true },
-  { alias: 'trainings', morphClass: model('Training'), table: 'trainings', module: 'master', folder: 'trainings', areaScoped: false },
+  {
+    alias: 'trainings',
+    morphClass: model('Training'),
+    table: 'trainings',
+    module: 'master',
+    folder: 'trainings',
+    areaScoped: false,
+    superAdminWriteOnly: true,
+  },
   // M4: evidence photos of a technical activity (Laravel config: module `activity`, folder `tech-activities`, no canEdit lock)
   {
     alias: 'tech-activities',

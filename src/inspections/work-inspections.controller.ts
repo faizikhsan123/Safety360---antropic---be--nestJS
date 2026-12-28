@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Pu
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { OwnerOnly, RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
 import { Idempotent } from '../common/idempotency/idempotent.interceptor';
 import { Limiter } from '../common/http/limiters';
@@ -100,6 +100,7 @@ export class WorkInspectionsController {
   }
 
   @Post(':id/restore')
+  @OwnerOnly()
   @HttpCode(200)
   @RequirePermission('inspection.delete')
   async restore(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<{ data: Json }> {
@@ -108,6 +109,7 @@ export class WorkInspectionsController {
 
   /** Permanently delete an already soft-deleted inspection. Body: `{reason}`. 409 when not deleted yet or still linked to an activity. */
   @Delete(':id/force')
+  @OwnerOnly()
   @HttpCode(204)
   @RequirePermission('inspection.delete')
   async forceDestroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {

@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Req } from 
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { OwnerOnly, RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
 import { Limiter } from '../common/http/limiters';
@@ -104,6 +104,7 @@ export class PpeInspectionsController {
 
   /** Reopen a Completed inspection. Body: `{reason}`. */
   @Post(':id/reopen')
+  @OwnerOnly()
   @HttpCode(204)
   @RequirePermission('ppe.update')
   async reopen(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {

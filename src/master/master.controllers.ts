@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Quer
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { OwnerOnly, RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
 import { APP_ENV } from '../config/tokens';
 import type { AppEnv } from '../config/env';
@@ -10,6 +10,7 @@ import { publicPath } from '../common/http/public-url';
 import { ClockService } from '../common/clock/clock.service';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
 import type { Paginated } from '../common/pagination/paginator';
+import { AREA_MASTER_SLUGS } from './master.defs';
 import { MasterService } from './master.service';
 import type { Json } from './master.types';
 import { PpeCriteriaService } from './ppe-criteria.service';
@@ -69,6 +70,7 @@ export function createMasterController(slug: string): Type<unknown> {
     }
 
     @Post(':id/restore')
+    @OwnerOnly()
     @HttpCode(200)
     @RequirePermission('master.delete')
     async restore(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<{ data: Json }> {
@@ -77,10 +79,18 @@ export function createMasterController(slug: string): Type<unknown> {
 
     /** Permanently delete a record that is already soft-deleted. Body: { "reason": "..." } (min 5). 409 if not soft-deleted yet. */
     @Delete(':id/force')
+    @OwnerOnly()
     @HttpCode(204)
     @RequirePermission('master.delete')
     async forceDestroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {
       await this.master.forceDestroy(this.master.def(slug), userOf(req), id, body);
+    }
+  }
+  // M12: shared master data (not owned by an area) can only be written by the Super Admin; the route table shows it as a gate
+  if (!AREA_MASTER_SLUGS.includes(slug)) {
+    for (const handler of ['store', 'update', 'destroy']) {
+      const descriptor = Object.getOwnPropertyDescriptor(GenericMasterController.prototype, handler)!;
+      OwnerOnly()(GenericMasterController.prototype, handler, descriptor);
     }
   }
   Object.defineProperty(GenericMasterController, 'name', {
@@ -122,6 +132,7 @@ export class PpeCheckTypeCriteriaController {
 
   /** Replace the criteria. Body: { "lines": ["...", "..."] }; lines are trimmed, empty ones dropped; the old criteria are soft-deleted. */
   @Put()
+  @OwnerOnly()
   @RequirePermission('master.update')
   replace(@Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<{ data: Json[] }> {
     return this.criteria.replace(id, body);

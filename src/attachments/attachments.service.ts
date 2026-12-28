@@ -82,6 +82,7 @@ export class AttachmentsService {
   async parent(user: AreaUser, alias: string, id: number | bigint, write: boolean): Promise<{ def: Attachable; row: Row }> {
     const def = this.type(alias);
     if (!(await this.permissions.can(user.role, `${def.module}.${write ? 'update' : 'view'}`))) throw new ForbiddenException();
+    if (write && def.superAdminWriteOnly && user.role !== ROLE_OWNER) throw new ForbiddenException(); // M12: shared master data
 
     // L2: only the owner may read attachments of a soft-deleted parent (trashed view); a viewer gets 404.
     const withTrashed = !write && user.role === ROLE_OWNER;

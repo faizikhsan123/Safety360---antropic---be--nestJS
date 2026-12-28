@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Put, Quer
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AreaUser } from '../areas/area-access.service';
-import { RequirePermission } from '../auth/require-permission.decorator';
+import { OwnerOnly, RequirePermission } from '../auth/require-permission.decorator';
 import type { AuthedRequest } from '../auth/session.guard';
 import { Limiter } from '../common/http/limiters';
 import { NumericIdPipe } from '../common/http/numeric-id.pipe';
@@ -55,6 +55,7 @@ export class SharedEquipmentSubmissionsController {
 
   /** Reopen a submitted month. Body: `{reason}`. 409 when it is not submitted. */
   @Post(':id/reopen')
+  @OwnerOnly()
   @HttpCode(200)
   @Limiter('create')
   @RequirePermission('shared_equipment.update')
@@ -115,6 +116,7 @@ export class SharedEquipmentController {
   }
 
   @Post(':id/restore')
+  @OwnerOnly()
   @HttpCode(200)
   @RequirePermission('shared_equipment.delete')
   async restore(@Req() req: Request, @Param('id', NumericIdPipe) id: number): Promise<{ data: Json }> {
@@ -122,6 +124,7 @@ export class SharedEquipmentController {
   }
 
   @Delete(':id/force')
+  @OwnerOnly()
   @HttpCode(204)
   @RequirePermission('shared_equipment.delete')
   async forceDestroy(@Req() req: Request, @Param('id', NumericIdPipe) id: number, @Body() body: unknown): Promise<void> {
