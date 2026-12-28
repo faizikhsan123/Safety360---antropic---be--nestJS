@@ -10,8 +10,12 @@ import { hashPassword, verifyPassword } from './password';
 
 // Better Auth's admin plugin needs role definitions. These only govern ITS admin API (not mounted);
 // app permissions (module.action) are checked by our own PermissionsGuard (M1).
+// M12 security note: the app role `admin` (SPV) is deliberately NOT defined here and is NOT in BETTER_AUTH_ADMIN_ROLES, so it has no
+// Better Auth plugin rights (no user listing / banning / impersonation) even if its handler were ever mounted. Only `owner` may.
+// Do not add `admin` here: a test (auth-roles) pins both lists.
 const ac = createAccessControl(defaultStatements);
-const roles = { owner: ac.newRole(adminAc.statements), viewer: ac.newRole({ user: [], session: [] }) };
+export const BETTER_AUTH_ROLES = { owner: ac.newRole(adminAc.statements), viewer: ac.newRole({ user: [], session: [] }) };
+export const BETTER_AUTH_ADMIN_ROLES: string[] = ['owner'];
 
 export const SESSION_IDLE_SECONDS = 120 * 60; // Laravel SESSION_LIFETIME=120 (idle timeout, sliding)
 export const SESSION_COOKIE_PREFIX = 's360';
@@ -54,7 +58,7 @@ export function createAuth(prisma: PrismaClient, env: AppEnv) {
     },
     // We own the throttling (Laravel-compatible, see LoginThrottle); Better Auth's own limiter would double count.
     rateLimit: { enabled: false },
-    plugins: [admin({ ac, roles, defaultRole: 'viewer', adminRoles: ['owner'] })],
+    plugins: [admin({ ac, roles: BETTER_AUTH_ROLES, defaultRole: 'viewer', adminRoles: BETTER_AUTH_ADMIN_ROLES })],
     databaseHooks: {
       session: {
         create: {
