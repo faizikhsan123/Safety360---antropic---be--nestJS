@@ -12,6 +12,7 @@ import 'dotenv/config';
 import { randomBytes } from 'node:crypto';
 import { createUserWithPassword, resetPassword } from '../src/auth/seed';
 import { assertNotLaravelDevDb, loadEnv } from '../src/config/env';
+import { assertSeedOptionsAllowed } from '../src/config/seed-guard';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 
@@ -26,9 +27,8 @@ async function main(): Promise<void> {
     .split(',')
     .map((code) => code.trim())
     .filter((code) => code !== '');
-  if (process.env.NODE_ENV === 'production' && (role !== 'owner' || areaCodes.length > 0)) {
-    throw new Error('--role= / --areas= are for local development only (create accounts through the Users screen in production).');
-  }
+  const passwordArg = process.argv.find((arg) => arg.startsWith('--password='))?.slice('--password='.length);
+  assertSeedOptionsAllowed({ role, areaCodes, password: passwordArg, databaseUrl: env.databaseUrl, nodeEnv: env.nodeEnv });
   if (role !== 'owner' && areaCodes.length === 0) throw new Error(`--role=${role} needs --areas=CODE,CODE (area codes).`);
   if (role === 'owner' && areaCodes.length > 0) throw new Error('A Super Admin sees every area; do not pass --areas for --role=owner.');
 
@@ -36,10 +36,6 @@ async function main(): Promise<void> {
   try {
     // 24 random bytes -> 32 url-safe chars (ample entropy, no ambiguous punctuation).
     // Optional fixed password for a throwaway local database only (never in production).
-    const passwordArg = process.argv.find((arg) => arg.startsWith('--password='))?.slice('--password='.length);
-    if (passwordArg !== undefined && process.env.NODE_ENV === 'production') {
-      throw new Error('--password= is for local development only.');
-    }
     const password = passwordArg ?? randomBytes(24).toString('base64url');
     const areas = areaCodes.length === 0 ? [] : await prisma.areas.findMany({ where: { code: { in: areaCodes }, deleted_at: null } });
     const unknown = areaCodes.filter((code) => !areas.some((a) => a.code === code));
